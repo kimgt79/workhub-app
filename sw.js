@@ -1,0 +1,29 @@
+/* 업무 허브 서비스 워커 — 코드(앱 껍데기)만 캐시한다. 데이터는 IndexedDB에만 있고 여기서 다루지 않는다.
+   업데이트 방법: 파일을 고친 뒤 VERSION 숫자를 올려 다시 올린다. */
+const VERSION = 'workhub-v1';   // 배포 후 앱을 고칠 때마다 v2, v3… 로 올린다(데이터와 무관, 코드 캐시 이름)
+const SHELL = ['./', './index.html', './check.html', './pwa-boot.js',
+               './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys()
+    .then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k))))
+    .then(() => self.clients.claim()));
+});
+
+/* 같은 출처 GET만 처리. 캐시 우선 → 없으면 네트워크 → 실패 시 화면 이동(navigate)만 index.html.
+   외부 출처 요청은 아예 손대지 않는다(페이지 CSP가 이미 차단). */
+self.addEventListener('fetch', e => {
+  const req = e.request;
+  if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  e.respondWith(
+    caches.match(req, { ignoreSearch: true }).then(hit => hit ||
+      fetch(req).then(res => {
+        if (res.ok) { const copy = res.clone(); caches.open(VERSION).then(c => c.put(req, copy)); }
+        return res;
+      }).catch(() => req.mode === 'navigate' ? caches.match('./index.html') : Response.error()))
+  );
+});

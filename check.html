@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>업무 허브 · 저장 진단</title>
+<style>
+  body{font:18px/1.5 system-ui,sans-serif;margin:16px;background:#f5f7fa;color:#111}
+  h1{font-size:22px} li{margin:8px 0} .ok{color:#1b6e2b;font-weight:700} .ng{color:#b3261e;font-weight:700}
+  a{font-size:20px}
+</style>
+</head>
+<body>
+<h1>업무 허브 저장 진단</h1>
+<p>설치 직후 한 번 열어 모두 <span class="ok">OK</span>인지 확인합니다. 회의 데이터는 읽지 않습니다.</p>
+<ul id="out"><li>확인 중…</li></ul>
+<p><a href="./index.html">업무 허브 열기 →</a></p>
+<script>
+(async function () {
+  const rows = [];
+  const add = (name, ok, note) => rows.push(`<li>${name}: <span class="${ok ? 'ok' : 'ng'}">${ok ? 'OK' : '확인 필요'}</span> ${note || ''}</li>`);
+  add('보안 연결(https)', window.isSecureContext, location.protocol);
+  add('홈 화면 앱으로 실행', matchMedia('(display-mode: standalone)').matches, '(브라우저 탭이면 "확인 필요"가 정상)');
+  // IndexedDB 실제 쓰기·읽기·삭제 (전용 테스트 DB, workhub DB는 건드리지 않음)
+  try {
+    const ok = await new Promise((res, rej) => {
+      const r = indexedDB.open('workhub_probe', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('t');
+      r.onerror = () => rej(r.error);
+      r.onsuccess = () => {
+        const db = r.result, tx = db.transaction('t', 'readwrite');
+        tx.objectStore('t').put('ping', 'k');
+        tx.oncomplete = () => { db.close(); indexedDB.deleteDatabase('workhub_probe'); res(true); };
+        tx.onerror = () => rej(tx.error);
+      };
+    });
+    add('IndexedDB 쓰기·읽기', ok);
+  } catch (e) { add('IndexedDB 쓰기·읽기', false, String(e && e.name || e)); }
+  // 기존 데이터 건수만 확인(내용은 읽지 않음). DB가 없으면 만들지 않고 빠진다
+  try {
+    const info = await new Promise((res) => {
+      const r = indexedDB.open('workhub');
+      r.onupgradeneeded = () => r.transaction.abort();
+      r.onerror = (e) => { e.preventDefault(); res(null); };
+      r.onsuccess = () => {
+        const db = r.result, names = ['meetings', 'todos', 'schedules'].filter(n => db.objectStoreNames.contains(n));
+        if (!names.length) { db.close(); res(null); return; }
+        const tx = db.transaction(names.concat(db.objectStoreNames.contains('meta') ? ['meta'] : []));
+        const out = { v: db.version };
+        names.forEach(n => { const q = tx.objectStore(n).count(); q.onsuccess = () => { out[n] = q.result; }; });
+        if (db.objectStoreNames.contains('meta')) { const q = tx.objectStore('meta').get('last_backup_at'); q.onsuccess = () => { out.bk = q.result && q.result.value; }; }
+        tx.oncomplete = () => { db.close(); res(out); };
+      };
+    });
+    if (info) {
+      add('기존 데이터(workhub v' + info.v + ')', true, `회의 ${info.meetings ?? 0} · 할 일 ${info.todos ?? 0} · 일정 ${info.schedules ?? 0}건 — 업데이트 전후 숫자가 같아야 함`);
+      add('마지막 JSON 백업', !!info.bk && (Date.now() - Date.parse(info.bk)) < 7 * 864e5, info.bk ? new Date(info.bk).toLocaleString('ko-KR') : '기록 없음');
+    } else add('기존 데이터', true, '아직 없음(앱을 한 번 열면 생김)');
+  } catch (e) { add('기존 데이터', false, String(e && e.name || e)); }
+  try { const ks = await caches.keys(); add('앱 코드 캐시', ks.length > 0, ks.join(', ') || '없음'); } catch (e) {}
+  if (navigator.storage) {
+    const p = navigator.storage.persist ? await navigator.storage.persist() : false;
+    add('영구 저장(삭제 보호)', p, p ? '' : '— 홈 화면에 설치 후 다시 열어 보세요');
+    if (navigator.storage.estimate) {
+      const e = await navigator.storage.estimate();
+      add('저장 공간', true, `사용 ${(e.usage/1024/1024).toFixed(1)}MB / 한도 약 ${(e.quota/1024/1024/1024).toFixed(1)}GB`);
+    }
+  } else add('Storage API', false);
+  add('오프라인 준비(서비스 워커)', !!(navigator.serviceWorker && navigator.serviceWorker.controller), '— 처음엔 "확인 필요", 새로고침 후 OK');
+  add('외부 전송 차단(CSP)', true, 'connect-src none — 이 페이지는 외부로 요청을 보낼 수 없음');
+  document.getElementById('out').innerHTML = rows.join('');
+  if ('serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('./sw.js');
+})();
+</script>
+</body>
+</html>
