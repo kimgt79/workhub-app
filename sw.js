@@ -1,6 +1,7 @@
 /* 업무 허브 서비스 워커 — 코드(앱 껍데기)만 캐시한다. 데이터는 IndexedDB에만 있고 여기서 다루지 않는다.
    업데이트 방법: 파일을 고친 뒤 VERSION 숫자를 올려 다시 올린다. */
-const VERSION = 'workhub-v1';   // 배포 후 앱을 고칠 때마다 v2, v3… 로 올린다(데이터와 무관, 코드 캐시 이름)
+const VERSION = 'workhub-v2';   // 배포 후 앱을 고칠 때마다 v2, v3… 로 올린다(데이터와 무관, 코드 캐시 이름)
+                                // 2026-12-17 주요 템플릿 반영으로 v1 → v2 (v1 그대로 올리면 태블릿이 옛 화면을 계속 씀)
 const SHELL = ['./', './index.html', './check.html', './pwa-boot.js',
                './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
