@@ -627,7 +627,13 @@ button.cb,.cb{
 .md ul > li::before{content:'';position:absolute;left:8px;top:.68em;width:5px;height:5px;border-radius:50%;background:var(--accent);opacity:.6}
 .md ul > li.mdcbx::before{content:none}
 .md ol > li{padding-left:30px}
-.md ol > li > .nn{position:absolute;left:1px;top:0;min-width:22px;font-size:16.5px;font-weight:800;color:var(--sub);font-variant-numeric:tabular-nums}
+/* v5: 번호 라벨 폭(1. · 10. · 1-1. · 10-10.)에 맞춰 본문 시작점을 넓혀 라벨과 글이 겹치지 않게 */
+.md ol.w3 > li{padding-left:38px}
+.md ol.w4 > li{padding-left:46px}
+.md ol.w5 > li{padding-left:54px}
+.md ol.w6 > li{padding-left:62px}
+.md ol.w7 > li{padding-left:70px}
+.md ol > li > .nn{position:absolute;left:1px;top:0;min-width:22px;font-size:16.5px;font-weight:800;color:var(--sub);font-variant-numeric:tabular-nums;white-space:nowrap}
 .md ul ul,.md ul ol,.md ol ul,.md ol ol{border-left:1.5px solid var(--line);margin:4px 0 4px 2px;padding:3px 0 3px 10px}
 .md ul ul > li::before{border-radius:0;width:5px;height:2px;top:.92em;left:6px}
 @media (min-width:600px){
@@ -797,7 +803,7 @@ const MD_MAXLV = 2; /* 3단계까지 가이드선, 더 깊으면 3단계 폭으�
 const mdStripInline = s => String(s == null ? '' : s).replace(/\*\*|==|`/g, '');
 function mdPlain(s){
   return String(s == null ? '' : s).replace(/\r\n?/g, '\n').split('\n')
-    .map(l => l.replace(/^[ \t]*#{1,4}\s+/, '').replace(/^[ \t]*>[ \t]?/, '').replace(/^[ \t]*(?:[-*+]\s+\[[ xX]\]\s*|[-*+]\s+|\d{1,3}\.\s+)/, ''))
+    .map(l => l.replace(/^[ \t]*#{1,4}\s+/, '').replace(/^[ \t]*>[ \t]?/, '').replace(/^[ \t]*(?:[-*+]\s+\[[ xX]\]\s*|[-*+]\s+|(?:\d{1,3}(?:-\d{1,3})*|[a-zA-Z])\.\s+)/, ''))
     .join('\n');
 }
 function mdInline(escaped){
@@ -811,7 +817,8 @@ function mdInline(escaped){
 function mdLine(s){
   const raw = String(s);
   if (!raw.trim()) return {t: 'blank'};
-  const lvOf = sp => Math.min(MD_MAXLV, Math.floor(sp.replace(/\t/g, '  ').length / 2));
+  /* v5: 단계는 들여쓰기 폭(탭=4칸)으로 판단 — 기존 2칸 데이터·새 4칸 데이터 모두 같은 트리로 묶인다 */
+  const lvOf = sp => mdW(sp);
   const h = /^[ \t]*(#{1,4})\s+(.*)$/.exec(raw);
   if (h) return {t: 'h', lv: h[1].length <= 2 ? 3 : 4, text: h[2].trim()};
   const bq = /^[ \t]*>[ \t]?(.*)$/.exec(raw);
@@ -820,8 +827,8 @@ function mdLine(s){
   if (cb) return {t: 'ul', lv: lvOf(cb[1]), check: cb[3].toLowerCase() === 'x', text: cb[4]};
   const ul = /^([ \t]*)([-*+])\s+(.*)$/.exec(raw);
   if (ul) return {t: 'ul', lv: lvOf(ul[1]), check: null, text: ul[3]};
-  const ol = /^([ \t]*)(\d{1,3})\.\s+(.*)$/.exec(raw);
-  if (ol) return {t: 'ol', lv: lvOf(ol[1]), num: +ol[2], text: ol[3]};
+  const ol = /^([ \t]*)(\d{1,3}(?:-\d{1,3})*|[a-zA-Z])\.\s+(.*)$/.exec(raw);
+  if (ol) return {t: 'ol', lv: lvOf(ol[1]), lab: ol[2], num: /^\d+$/.test(ol[2]) ? +ol[2] : 0, text: ol[3]};
   return {t: 'p', text: raw};
 }
 function mdRenderNode(node, num, opt){
@@ -836,7 +843,7 @@ function mdRenderNode(node, num, opt){
     }
     return '<li class="mdcbx' + (it.check ? ' on done' : '') + '" data-mdline="' + it.line + '"><span class="mbx" aria-hidden="true">' + (it.check ? '✓' : '') + '</span><span class="mtx">' + mdInline(esc(it.text)) + '</span>' + inner + '</li>';
   }
-  if (it.t === 'ol') return '<li><span class="nn" aria-hidden="true">' + num + '.</span>' + mdInline(esc(it.text)) + inner + '</li>';
+  if (it.t === 'ol') return '<li><span class="nn" aria-hidden="true">' + esc(String(it.lab || num)) + '.</span>' + mdInline(esc(it.text)) + inner + '</li>';
   return '<li>' + mdInline(esc(it.text)) + inner + '</li>';
 }
 function mdRenderNodes(nodes, opt){
@@ -844,14 +851,15 @@ function mdRenderNodes(nodes, opt){
   while (i < nodes.length){
     const t = nodes[i].it.t;
     const startNum = (t === 'ol' && nodes[i].it.num > 0) ? nodes[i].it.num : 1;
-    let j = i, k = 0, html = '';
+    let j = i, k = 0, html = '', wmax = 2;
     while (j < nodes.length && nodes[j].it.t === t){
-      /* 적힌 숫자를 그대로 보여 준다(1. → 2. 로 재계산하지 않음) */
+      /* 적힌 라벨(1. · a. · A. · 1-1.)을 그대로 보여 준다 */
       const n = (t === 'ol' && nodes[j].it.num > 0) ? nodes[j].it.num : (startNum + k);
+      if (t === 'ol') wmax = Math.max(wmax, String(nodes[j].it.lab || n).length + 1);
       html += mdRenderNode(nodes[j], n, opt); k++; j++;
     }
     out += t === 'ol'
-      ? '<ol' + (startNum !== 1 ? ' start="' + startNum + '"' : '') + '>' + html + '</ol>'
+      ? '<ol' + (wmax > 2 ? ' class="w' + Math.min(7, wmax) + '"' : '') + (startNum !== 1 ? ' start="' + startNum + '"' : '') + '>' + html + '</ol>'
       : '<ul>' + html + '</ul>';
     i = j;
   }
@@ -906,7 +914,127 @@ function mdToHtml(src, opts){
 
 /* ── 편집 보조: 툴바 · 스마트 Enter · Tab 들여쓰기 ── */
 let MD_EDIT = null;
-const MD_ITEM_RE = /^([ \t]*)(?:(\d{1,3})\.|([-*+]))(\s+)(\[[ xX]\]\s*)?(.*)$/;
+/* m[1] 들여쓰기 · m[2] 순서 라벨(1 · 1-1 · a · A) · m[3] 글머리(-*+) · m[4] 공백 · m[5] 체크박스 · m[6] 본문 */
+const MD_ITEM_RE = /^([ \t]*)(?:(\d{1,3}(?:-\d{1,3})*|[a-zA-Z])\.|([-*+]))(\s+)(\[[ xX]\]\s*)?(.*)$/;
+const MD_TAB = '    ';   /* v5: 들여쓰기 한 단계 = 스페이스 4칸 (기존 2칸 데이터도 그대로 읽힘) */
+function mdW(ind){ return String(ind || '').replace(/\t/g, '    ').length; }
+function mdKind(tok){ return /-/.test(tok) ? 'sub' : /^\d+$/.test(tok) ? 'num' : /^[a-z]$/.test(tok) ? 'lower' : 'upper'; }
+function mdNextTok(tok){
+  const k = mdKind(tok);
+  if (k === 'num') return String(Math.min(999, parseInt(tok, 10) + 1));
+  if (k === 'sub'){ const p = tok.split('-'); p[p.length - 1] = String(Math.min(999, parseInt(p[p.length - 1], 10) + 1)); return p.join('-'); }
+  const c = tok.charCodeAt(0), lim = k === 'lower' ? 122 : 90;
+  return String.fromCharCode(Math.min(lim, c + 1));
+}
+function mdFirstTok(tok){
+  const k = mdKind(tok);
+  if (k === 'num') return '1';
+  if (k === 'sub'){ const p = tok.split('-'); p[p.length - 1] = '1'; return p.join('-'); }
+  return k === 'lower' ? 'a' : 'A';
+}
+/* 단계별 기본 표식: 0단계 1. / 1단계 a. / 2단계 이상 - */
+function mdDefaultTok(depth){ return depth <= 0 ? '1' : depth === 1 ? 'a' : null; }
+/* 위쪽으로 같은 폭(w)의 형제 항목을 찾는다. 상위(더 얕은) 항목·빈 줄·일반 문단을 만나면 멈춤 */
+function mdFindSibling(lines, idx, w){
+  for (let k = idx - 1; k >= 0; k--){
+    const m = MD_ITEM_RE.exec(lines[k]);
+    if (!m) return -1;
+    const kw = mdW(m[1]);
+    if (kw === w) return k;
+    if (kw < w) return -1;
+  }
+  return -1;
+}
+/* 폭 w인 줄의 단계(조상 수). 위에 조상이 없으면 폭으로 추정(4칸=1단계, 8칸=2단계, 기존 2칸=1단계) */
+function mdDepthAt(lines, idx, w){
+  let d = 0, cur = w;
+  for (let k = idx - 1; k >= 0 && cur > 0; k--){
+    const m = MD_ITEM_RE.exec(lines[k]);
+    if (!m) break;
+    const kw = mdW(m[1]);
+    if (kw < cur){ d++; cur = kw; }
+  }
+  if (cur > 0) d += Math.max(1, Math.min(2, Math.floor(cur / 4)));
+  /* v5.1: 8칸 이상은 중간 조상이 건너뛰어도 3단계(기본 표식 -) */
+  return w >= 8 ? Math.max(d, 2) : d;
+}
+function mdBuildItem(m, ind, tok, bul){
+  return ind + (tok ? tok + '.' : (bul || '-')) + (m[4] || ' ') + (m[5] || '') + (m[6] || '');
+}
+/* 한 줄 들여쓰기(dir>0)/내어쓰기(dir<0) + 그 단계 표식으로 변환 */
+function mdShiftLine(lines, i, dir){
+  const l = lines[i];
+  if (!l.trim()) return l;
+  const ind0 = (/^[ \t]*/.exec(l) || [''])[0];
+  let ind;
+  if (dir > 0) ind = MD_TAB + ind0;
+  else { ind = ind0.replace(/^(\t| {1,4})/, ''); if (ind === ind0) return l; }
+  const m = MD_ITEM_RE.exec(l);
+  if (!m) return ind + l.slice(ind0.length);
+  const w = mdW(ind);
+  const sib = mdFindSibling(lines, i, w);
+  let tok = null, bul = null;
+  if (sib >= 0){
+    const sm = MD_ITEM_RE.exec(lines[sib]);
+    if (sm[2]) tok = mdNextTok(sm[2]); else bul = sm[3];
+  } else if (m[2]){
+    tok = mdDefaultTok(mdDepthAt(lines, i, w));
+  } else bul = m[3];
+  return mdBuildItem(m, ind, tok, bul);
+}
+/* 같은 연속 목록 블록(빈 줄·일반 문단을 넘지 않음) 안에서 형제 번호를 다시 맞춘다.
+   같은 형식이 이어지면 앞 번호+1, 하위 목록의 첫 항목은 그 형식의 첫 번호(1 · a · A · n-1)로. */
+function mdRenumber(lines, touched){
+  const seen = {};
+  (touched || []).forEach(i => {
+    if (!(i >= 0 && i < lines.length) || !MD_ITEM_RE.test(lines[i])) return;
+    let s = i, e = i;
+    while (s > 0 && MD_ITEM_RE.test(lines[s - 1])) s--;
+    while (e < lines.length - 1 && MD_ITEM_RE.test(lines[e + 1])) e++;
+    if (seen[s]) return; seen[s] = 1;
+    const stack = [];
+    for (let k = s; k <= e; k++){
+      const m = MD_ITEM_RE.exec(lines[k]);
+      const w = mdW(m[1]);
+      while (stack.length && stack[stack.length - 1].w > w) stack.pop();
+      const top = stack[stack.length - 1];
+      let tok = m[2] || null;
+      if (top && top.w === w){
+        if (tok && top.tok && mdKind(tok) === mdKind(top.tok)) tok = mdNextTok(top.tok);
+        top.tok = tok;
+      } else {
+        if (tok && stack.length) tok = mdFirstTok(tok);
+        stack.push({w: w, tok: tok});
+      }
+      if (tok && tok !== m[2]) lines[k] = mdBuildItem(m, m[1], tok, null);
+    }
+  });
+  return lines;
+}
+/* 커서 위치 ↔ (줄 번호, 줄 끝에서 거리) — 표식 길이가 바뀌어도 본문 기준 커서가 유지된다 */
+function mdLineAt(v, pos){
+  let li = 0, p = -1;
+  while ((p = v.indexOf('\n', p + 1)) >= 0 && p < pos) li++;
+  let le = v.indexOf('\n', pos); if (le < 0) le = v.length;
+  return {li: li, fe: le - pos};
+}
+/* 새 줄 배열을 현재 값과 비교해 바뀐 구간만 mdPatch 한 번으로 반영(Ctrl+Z 한 번에 되돌림) */
+function mdApplyLines(ta, lines, sa, sb){
+  const nv = lines.join('\n'), cur = ta.value;
+  if (nv !== cur){
+    const max = Math.min(nv.length, cur.length);
+    let p = 0; while (p < max && nv.charCodeAt(p) === cur.charCodeAt(p)) p++;
+    let q = 0; while (q < max - p && nv.charCodeAt(nv.length - 1 - q) === cur.charCodeAt(cur.length - 1 - q)) q++;
+    mdPatch(ta, p, cur.length - q, nv.slice(p, nv.length - q));
+  }
+  const posOf = s => {
+    const li = Math.max(0, Math.min(lines.length - 1, s.li));
+    let acc = 0; for (let i = 0; i < li; i++) acc += lines[i].length + 1;
+    return acc + Math.max(0, lines[li].length - s.fe);
+  };
+  try { ta.setSelectionRange(posOf(sa), posOf(sb || sa)); } catch (e) {}
+  return nv !== cur;
+}
 function mdStrip(line){ const m = MD_ITEM_RE.exec(line); return m ? (m[1] + (m[6] || '')) : line; }
 function mdFire(ta){ ta.dispatchEvent(new Event('input', {bubbles: true})); }
 function mdGrow(ta){
@@ -979,7 +1107,7 @@ function mdReplaceLines(ta, fn){
 function mdNumify(ta){
   const r = mdSelRange(ta);
   const live = ta.value.slice(r.start, r.end).split('\n').filter(l => l.trim());
-  const allNum = live.length > 0 && live.every(l => /^[ \t]*\d{1,3}\.\s+/.test(l));
+  const allNum = live.length > 0 && live.every(l => /^[ \t]*(?:\d{1,3}(?:-\d{1,3})*|[a-zA-Z])\.\s+/.test(l));
   let n = 0;
   mdReplaceLines(ta, l => {
     if (!l.trim()) return l;
@@ -1006,15 +1134,29 @@ function mdHeading(ta){
     return '## ' + l;
   });
 }
+/* v5: Tab/→| = 4칸 + 그 단계 첫 번호(2. → a.), Shift+Tab/|← = 4칸 빼고 위 형제의 다음 번호(c. → 2.) + 블록 번호 재계산 */
 function mdIndent(ta, dir){
-  mdReplaceLines(ta, l => (dir > 0 ? (l.trim() ? '  ' + l : l) : l.replace(/^(\t| {1,2})/, '')));
+  const v = ta.value, top = ta.scrollTop;
+  const sa = mdLineAt(v, ta.selectionStart), sb = mdLineAt(v, ta.selectionEnd);
+  const lines = v.split('\n'), touched = [];
+  for (let i = sa.li; i <= sb.li; i++){
+    const nl = mdShiftLine(lines, i, dir);
+    if (nl !== lines[i]){ lines[i] = nl; touched.push(i); }
+  }
+  if (touched.length){
+    /* 바뀐 줄 바로 아래(같은 블록의 이어지던 번호)도 재계산 대상 */
+    mdRenumber(lines, touched.concat(touched.map(i => i + 1)));
+    if (mdApplyLines(ta, lines, sa, sb)) mdFire(ta);
+  }
+  mdFocusRestore(ta, top);
+  mdGrow(ta);
 }
 /* 여러 줄을 선택하고 굵게/형광을 누른 경우: 줄마다(목록·제목 표식은 유지) 감싼다 */
 function mdWrapLines(ta, mark){
   const r = mdSelRange(ta);
   const top = ta.scrollTop;
   const block = ta.value.slice(r.start, r.end);
-  const PRE = /^([ \t]*(?:#{1,4}\s+|(?:\d{1,3}\.|[-*+])\s+(?:\[[ xX]\]\s*)?)?)/;
+  const PRE = /^([ \t]*(?:#{1,4}\s+|(?:(?:\d{1,3}(?:-\d{1,3})*|[a-zA-Z])\.|[-*+])\s+(?:\[[ xX]\]\s*)?)?)/;
   const lines = block.split('\n');
   const parts = lines.map(l => {
     if (!l.trim()) return null;
@@ -1060,70 +1202,60 @@ function mdWrap(ta, mark){
   try { ta.setSelectionRange(sa, sb); } catch (e) {}
   mdFire(ta); mdFocusRestore(ta, top); mdGrow(ta);
 }
-/* 목록 항목 표식에서 다음 줄에 이어 쓸 표식(예: 1. → 2. , - → - , - [ ] → - [ ] ) */
+/* 목록 항목 표식에서 다음 줄에 이어 쓸 표식(1. → 2. , a. → b. , A. → B. , 1-1. → 1-2. , - → - , - [ ] → - [ ] ) */
 function mdCarry(m){
-  if (m[2]){
-    const n = Math.min(999, parseInt(m[2], 10) + 1);
-    return n + '. ' + (m[5] != null ? '[ ] ' : '');
-  }
+  if (m[2]) return mdNextTok(m[2]) + '. ' + (m[5] != null ? '[ ] ' : '');
   return (m[3] || '-') + ' ' + (m[5] != null ? '[ ] ' : '');
 }
-/* 내용이 없는 목록 항목에서 Enter: 한 단계 내어쓰기, 맨 앞 단계면 목록 해제 */
-function mdEmptyItemExit(m, before){
-  const ind = m[1] || '';
-  return ind.length >= 2 ? ind.slice(2) + before.slice(ind.length) : '';
+/* 내용이 없는 목록 항목에서 Enter: 한 단계 내어쓰기(위 형제의 다음 번호로), 맨 앞 단계면 목록 해제 */
+function mdEmptyItemExit(lines, li){
+  const m = MD_ITEM_RE.exec(lines[li]);
+  if (m && mdW(m[1]) > 0) return mdShiftLine(lines, li, -1);
+  return '';
+}
+/* 값 v, 커서 pos에서 Enter를 눌렀을 때의 결과 줄 배열·커서. 목록 항목이 아니면 null */
+function mdEnterCompute(v, pos){
+  const at = mdLineAt(v, pos);
+  const lines = v.split('\n');
+  const line = lines[at.li];
+  const col = line.length - at.fe;
+  const before = line.slice(0, col), rest = line.slice(col);
+  const m = MD_ITEM_RE.exec(before);
+  if (!m) return null;
+  const ind = m[1] || '', text = m[6] || '';
+  if (!text.trim() && !rest){
+    lines[at.li] = mdEmptyItemExit(lines, at.li);
+    mdRenumber(lines, [at.li, at.li + 1]);
+    return {lines: lines, sel: {li: at.li, fe: 0}};
+  }
+  lines.splice(at.li, 1, before, ind + mdCarry(m) + rest);
+  mdRenumber(lines, [at.li + 1]);
+  return {lines: lines, sel: {li: at.li + 1, fe: rest.length}};
 }
 /* Enter를 우리가 미리 처리(키보드 단축/하드웨어 키보드/beforeinput 취소 가능) */
 function mdEnter(ta){
   const v = ta.value, pos = ta.selectionStart;
   if (pos !== ta.selectionEnd) return false;
-  const ls = v.lastIndexOf('\n', pos - 1) + 1;
-  let le = v.indexOf('\n', pos); if (le < 0) le = v.length;
-  const before = v.slice(ls, pos);
-  const rest = v.slice(pos, le);
-  const m = MD_ITEM_RE.exec(before);
-  if (!m) return false;
-  const ind = m[1] || '', text = m[6] || '';
+  const r = mdEnterCompute(v, pos);
+  if (!r) return false;
   const top = ta.scrollTop;
-  if (!text.trim() && !rest){
-    const rep = mdEmptyItemExit(m, before);
-    mdPatch(ta, ls, pos, rep);
-    try { ta.setSelectionRange(ls + rep.length, ls + rep.length); } catch (e) {}
-  } else {
-    const ins = '\n' + ind + mdCarry(m);
-    mdPatch(ta, pos, pos, ins);
-    try { ta.setSelectionRange(pos + ins.length, pos + ins.length); } catch (e) {}
-  }
+  mdApplyLines(ta, r.lines, r.sel);
   mdFire(ta); mdFocusRestore(ta, top); mdGrow(ta);
   return true;
 }
 /* 안드로이드 소프트 키보드 등: Enter가 already \n 로 들어온 뒤(input 이벤트) 후처리.
-   caretOpt: 조합 중에 들어온 \n 위치를 조합 종료 뒤 처리할 때 사용. */
+   caretOpt: 조합 중에 들어온 \n 위치를 조합 종료 뒤 처리할 때 사용.
+   → \n 이 들어오기 전 값으로 되돌려 mdEnter와 같은 계산(mdEnterCompute)을 하고, 차이만 patch */
 function mdEnterAfterNewline(ta, caretOpt){
   const v = ta.value;
   const caret = (typeof caretOpt === 'number') ? caretOpt : ta.selectionStart;
   if (typeof caretOpt !== 'number' && caret !== ta.selectionEnd) return false;
   if (caret < 1 || v.charAt(caret - 1) !== '\n') return false;
   const nl = caret - 1;
-  const ls = v.lastIndexOf('\n', nl - 1) + 1;
-  const before = v.slice(ls, nl);
-  const m = MD_ITEM_RE.exec(before);
-  if (!m) return false;
-  let le = v.indexOf('\n', caret); if (le < 0) le = v.length;
-  const rest = v.slice(caret, le);
-  const ind = m[1] || '', text = m[6] || '';
+  const r = mdEnterCompute(v.slice(0, nl) + v.slice(caret), nl);
+  if (!r) return false;
   const top = ta.scrollTop;
-  if (!text.trim() && !rest){
-    const rep = mdEmptyItemExit(m, before);
-    mdPatch(ta, ls, caret, rep);
-    const np = ls + rep.length;
-    try { ta.setSelectionRange(np, np); } catch (e) {}
-  } else {
-    const ins = ind + mdCarry(m);
-    mdPatch(ta, caret, caret, ins);
-    const np = caret + ins.length;
-    try { ta.setSelectionRange(np, np); } catch (e) {}
-  }
+  mdApplyLines(ta, r.lines, r.sel);
   mdFire(ta); mdFocusRestore(ta, top); mdGrow(ta);
   return true;
 }
@@ -2898,7 +3030,7 @@ function tplCaretPos(val, offset){
   let acc = from;
   for (let i = 0; i < lines.length; i++){
     const ln = lines[i];
-    if (/^[ \t]*(?:[-*+]|\d{1,3}\.)(?:\s+\[[ xX]\])?\s*$/.test(ln) || /[:：]\s*$/.test(ln)) return acc + ln.length;
+    if (/^[ \t]*(?:[-*+]|(?:\d{1,3}(?:-\d{1,3})*|[a-zA-Z])\.)(?:\s+\[[ xX]\])?\s*$/.test(ln) || /[:：]\s*$/.test(ln)) return acc + ln.length;
     acc += ln.length + 1;
   }
   return from;
