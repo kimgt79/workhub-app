@@ -799,8 +799,8 @@ function mdLine(s){
   const raw = String(s);
   if (!raw.trim()) return {t: 'blank'};
   const lvOf = sp => Math.min(MD_MAXLV, Math.floor(sp.replace(/\t/g, '  ').length / 2));
-  const h = /^[ \t]*(#{2,4})\s+(.*)$/.exec(raw);
-  if (h) return {t: 'h', lv: h[1].length === 2 ? 3 : 4, text: h[2].trim()};
+  const h = /^[ \t]*(#{1,4})\s+(.*)$/.exec(raw);
+  if (h) return {t: 'h', lv: h[1].length <= 2 ? 3 : 4, text: h[2].trim()};
   const cb = /^([ \t]*)([-*+])\s+\[([ xX])\]\s?(.*)$/.exec(raw);
   if (cb) return {t: 'ul', lv: lvOf(cb[1]), check: cb[3].toLowerCase() === 'x', text: cb[4]};
   const ul = /^([ \t]*)([-*+])\s+(.*)$/.exec(raw);
@@ -901,12 +901,15 @@ function mdMapPos(block, outp, pos){
   return nacc + Math.max(0, lineLen - suffix);
 }
 function mdFocusRestore(ta, top){
-  try { ta.focus({preventScroll: true}); } catch (e) { ta.focus(); }
+  try { ta.focus({preventScroll: true}); } catch (e) { try { ta.focus(); } catch (e2) {} }
   if (typeof top === 'number') ta.scrollTop = top;
 }
-/* execCommand('insertText')는 브라우저 실행취소(Ctrl+Z) 기록을 남긴다. 실패하면 setRangeText로 대체. */
+/* execCommand('insertText')는 브라우저 실행취소(Ctrl+Z) 기록을 남긴다. 실패하면 setRangeText로 대체.
+   태블릿 터치로 포커스가 빠진 상태에서도 반드시 textarea에 포커스를 되돌린 뒤 patch한다. */
 function mdPatch(ta, start, end, text){
   const before = ta.value;
+  const top = ta.scrollTop;
+  if (document.activeElement !== ta) mdFocusRestore(ta, top);
   let ok = false;
   try {
     if (typeof document.execCommand === 'function'){
@@ -914,9 +917,15 @@ function mdPatch(ta, start, end, text){
       ok = document.execCommand('insertText', false, text);
     }
   } catch (e) { ok = false; }
-  if (ok && ta.value === before.slice(0, start) + text + before.slice(end)) return true;
+  if (ok && ta.value === before.slice(0, start) + text + before.slice(end)){
+    try { ta.scrollTop = top; } catch (e) {}
+    return true;
+  }
   if (ta.value !== before) ta.value = before;
-  ta.setRangeText(text, start, end, 'preserve');
+  try { ta.setRangeText(text, start, end, 'preserve'); }
+  catch (e) { ta.value = before.slice(0, start) + text + before.slice(end); }
+  try { ta.setSelectionRange(start + text.length, start + text.length); } catch (e) {}
+  try { ta.scrollTop = top; } catch (e) {}
   return false;
 }
 function mdReplaceLines(ta, fn){
@@ -968,9 +977,44 @@ function mdHeading(ta){
 function mdIndent(ta, dir){
   mdReplaceLines(ta, l => (dir > 0 ? (l.trim() ? '  ' + l : l) : l.replace(/^(\t| {1,2})/, '')));
 }
+/* 여러 줄을 선택하고 굵게/형광을 누른 경우: 줄마다(목록·제목 표식은 유지) 감싼다 */
+function mdWrapLines(ta, mark){
+  const r = mdSelRange(ta);
+  const top = ta.scrollTop;
+  const block = ta.value.slice(r.start, r.end);
+  const PRE = /^([ \t]*(?:#{1,4}\s+|(?:\d{1,3}\.|[-*+])\s+(?:\[[ xX]\]\s*)?)?)/;
+  const lines = block.split('\n');
+  const parts = lines.map(l => {
+    if (!l.trim()) return null;
+    const pm = PRE.exec(l);
+    const pre = pm ? pm[1] : '';
+    return {pre: pre, content: l.slice(pre.length)};
+  });
+  const first = parts.find(x => x && x.content.trim());
+  if (!first){ mdFocusRestore(ta, top); return; }
+  const unwrap = first.content.length >= mark.length * 2 && first.content.slice(0, mark.length) === mark && first.content.slice(-mark.length) === mark;
+  const outp = lines.map((l, i) => {
+    const pt = parts[i];
+    if (!pt) return l;
+    const c = pt.content;
+    if (!c.trim()) return l;
+    if (unwrap && c.length >= mark.length * 2 && c.slice(0, mark.length) === mark && c.slice(-mark.length) === mark){
+      return pt.pre + c.slice(mark.length, c.length - mark.length);
+    }
+    return pt.pre + mark + c + mark;
+  }).join('\n');
+  if (outp !== block){
+    mdPatch(ta, r.start, r.end, outp);
+    const s = unwrap ? r.start + mdMapPos(block, outp, 0) : r.start;
+    try { ta.setSelectionRange(s, r.start + outp.length); } catch (e) {}
+    mdFire(ta);
+  }
+  mdFocusRestore(ta, top); mdGrow(ta);
+}
 function mdWrap(ta, mark){
   const v = ta.value, a = ta.selectionStart, b = ta.selectionEnd, top = ta.scrollTop;
   const sel = v.slice(a, b);
+  if (sel.indexOf('\n') >= 0){ mdWrapLines(ta, mark); return; }
   const before = v.slice(Math.max(0, a - mark.length), a);
   const after = v.slice(b, b + mark.length);
   let sa, sb;
@@ -981,33 +1025,81 @@ function mdWrap(ta, mark){
     mdPatch(ta, a, b, mark + sel + mark);
     sa = a + mark.length; sb = b + mark.length;
   }
-  ta.setSelectionRange(sa, sb);
+  try { ta.setSelectionRange(sa, sb); } catch (e) {}
   mdFire(ta); mdFocusRestore(ta, top); mdGrow(ta);
 }
+/* 목록 항목 표식에서 다음 줄에 이어 쓸 표식(예: 1. → 2. , - → - , - [ ] → - [ ] ) */
+function mdCarry(m){
+  if (m[2]){
+    const n = Math.min(999, parseInt(m[2], 10) + 1);
+    return n + '. ' + (m[5] != null ? '[ ] ' : '');
+  }
+  return (m[3] || '-') + ' ' + (m[5] != null ? '[ ] ' : '');
+}
+/* 내용이 없는 목록 항목에서 Enter: 한 단계 내어쓰기, 맨 앞 단계면 목록 해제 */
+function mdEmptyItemExit(m, before){
+  const ind = m[1] || '';
+  return ind.length >= 2 ? ind.slice(2) + before.slice(ind.length) : '';
+}
+/* Enter를 우리가 미리 처리(키보드 단축/하드웨어 키보드/beforeinput 취소 가능) */
 function mdEnter(ta){
-  const v = ta.value, pos = ta.selectionStart, top = ta.scrollTop;
+  const v = ta.value, pos = ta.selectionStart;
   if (pos !== ta.selectionEnd) return false;
   const ls = v.lastIndexOf('\n', pos - 1) + 1;
   let le = v.indexOf('\n', pos); if (le < 0) le = v.length;
-  if (pos !== le) return false;
-  const line = v.slice(ls, pos);
-  const m = MD_ITEM_RE.exec(line);
+  const before = v.slice(ls, pos);
+  const rest = v.slice(pos, le);
+  const m = MD_ITEM_RE.exec(before);
   if (!m) return false;
-  const ind = m[1], num = m[2], bul = m[3], cb = m[5], text = m[6] || '';
-  if (!text.trim()){
-    const rep = ind.length >= 2 ? ind.slice(2) + line.slice(ind.length) : '';
+  const ind = m[1] || '', text = m[6] || '';
+  const top = ta.scrollTop;
+  if (!text.trim() && !rest){
+    const rep = mdEmptyItemExit(m, before);
     mdPatch(ta, ls, pos, rep);
     try { ta.setSelectionRange(ls + rep.length, ls + rep.length); } catch (e) {}
-    mdFire(ta); mdFocusRestore(ta, top); mdGrow(ta);
-    return true;
+  } else {
+    const ins = '\n' + ind + mdCarry(m);
+    mdPatch(ta, pos, pos, ins);
+    try { ta.setSelectionRange(pos + ins.length, pos + ins.length); } catch (e) {}
   }
-  let marker = num ? (Math.min(999, parseInt(num, 10) + 1) + '. ') : (bul + ' ');
-  if (cb != null) marker += '[ ] ';
-  const ins = '\n' + ind + marker;
-  mdPatch(ta, pos, pos, ins);
-  try { ta.setSelectionRange(pos + ins.length, pos + ins.length); } catch (e) {}
   mdFire(ta); mdFocusRestore(ta, top); mdGrow(ta);
   return true;
+}
+/* 안드로이드 소프트 키보드 등: Enter가 already \n 로 들어온 뒤(input 이벤트) 후처리.
+   caretOpt: 조합 중에 들어온 \n 위치를 조합 종료 뒤 처리할 때 사용. */
+function mdEnterAfterNewline(ta, caretOpt){
+  const v = ta.value;
+  const caret = (typeof caretOpt === 'number') ? caretOpt : ta.selectionStart;
+  if (typeof caretOpt !== 'number' && caret !== ta.selectionEnd) return false;
+  if (caret < 1 || v.charAt(caret - 1) !== '\n') return false;
+  const nl = caret - 1;
+  const ls = v.lastIndexOf('\n', nl - 1) + 1;
+  const before = v.slice(ls, nl);
+  const m = MD_ITEM_RE.exec(before);
+  if (!m) return false;
+  let le = v.indexOf('\n', caret); if (le < 0) le = v.length;
+  const rest = v.slice(caret, le);
+  const ind = m[1] || '', text = m[6] || '';
+  const top = ta.scrollTop;
+  if (!text.trim() && !rest){
+    const rep = mdEmptyItemExit(m, before);
+    mdPatch(ta, ls, caret, rep);
+    const np = ls + rep.length;
+    try { ta.setSelectionRange(np, np); } catch (e) {}
+  } else {
+    const ins = ind + mdCarry(m);
+    mdPatch(ta, caret, caret, ins);
+    const np = caret + ins.length;
+    try { ta.setSelectionRange(np, np); } catch (e) {}
+  }
+  mdFire(ta); mdFocusRestore(ta, top); mdGrow(ta);
+  return true;
+}
+function mdIsSingleNewline(prev, cur, caret){
+  if (cur.length !== prev.length + 1) return false;
+  if (caret < 1 || cur.charAt(caret - 1) !== '\n') return false;
+  const cut = caret - 1;
+  return cur.slice(0, cut) === prev.slice(0, cut) && cur.slice(caret) === prev.slice(cut);
 }
 function setMdPreview(on){
   const ta = $('#f-body'), pv = $('#f-body-preview'), btn = $('#md-bar [data-mdtb="preview"]');
@@ -1032,13 +1124,73 @@ function setupMdEditor(){
   if (!ta) return;
   if (MD_EDIT && MD_EDIT.docKey) document.removeEventListener('keydown', MD_EDIT.docKey);
   MD_EDIT = {sel: null};
-  MD_EDIT.refresh = () => { if (pv && !pv.hidden) pv.innerHTML = mdToHtml(ta.value) || '<p class="md-none">내용 없음</p>'; mdGrow(ta); };
   /* 한글 조합(IME) 중에는 어떤 단축키도 가로채지 않는다 */
   const composing = e => e.isComposing || e.keyCode === 229;
   const keyIs = (e, letter, code) => (e.key || '').toLowerCase() === letter || (e.code || '') === code || (e.code || '') === ('Numpad' + code.slice(-1));
   const isAltP = e => e.altKey && !e.ctrlKey && !e.metaKey && keyIs(e, 'p', 'KeyP');
   const isModShiftP = e => (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && keyIs(e, 'p', 'KeyP');
+
+  let compActive = false;   /* compositionstart ~ compositionend */
+  let pendingCaret = -1;    /* 조합 중 들어온 Enter(\n) 위치 — 조합이 끝난 뒤 후처리 */
+  let lastVal = ta.value;   /* 직전 값 — 네이티브 Enter(\n) 삽입 감지용 */
+  let busy = false;         /* mdPatch가 일으킨 input 재진입 가드 */
+  /* keydown에서 이미 처리한 Enter의 결과 상태. 일부 브라우저가 preventDefault 뒤에도
+     beforeinput을 보내면 같은 Enter를 두 번 처리하지 않도록(값·커서가 그대로일 때만) 막는다. */
+  let enterSig = null;
+  let skipNextNewline = false;  /* Shift+Enter 등 수정키 Enter는 목록을 잇지 않는다 */
+  const markEnter = () => {
+    enterSig = {v: ta.value, a: ta.selectionStart, b: ta.selectionEnd};
+    setTimeout(() => { enterSig = null; }, 0);
+  };
+  const skipNewline = () => {
+    skipNextNewline = true;
+    setTimeout(() => { skipNextNewline = false; }, 0);
+  };
+
+  MD_EDIT.refresh = () => {
+    lastVal = ta.value;
+    if (pv && !pv.hidden) pv.innerHTML = mdToHtml(ta.value) || '<p class="md-none">내용 없음</p>';
+    mdGrow(ta);
+  };
+  const paintPreview = () => { if (pv && !pv.hidden) pv.innerHTML = mdToHtml(ta.value); };
+
+  /* 조합 중이면 blur→focus로 마지막 글자를 확정(commit)한 뒤 툴바 동작을 실행한다. */
+  function mdCommitComposition(){
+    if (!compActive && pendingCaret < 0) return;
+    const a = ta.selectionStart, b = ta.selectionEnd, top = ta.scrollTop;
+    const pc = pendingCaret; pendingCaret = -1;
+    compActive = false;
+    try { ta.blur(); } catch (e) {}
+    try { ta.focus({preventScroll: true}); } catch (e) { try { ta.focus(); } catch (e2) {} }
+    try { ta.setSelectionRange(a, b); } catch (e) {}
+    try { ta.scrollTop = top; } catch (e) {}
+    if (pc >= 0 && pc <= ta.value.length && ta.value.charAt(pc - 1) === '\n'){
+      busy = true;
+      try { mdEnterAfterNewline(ta, pc); } finally { busy = false; }
+      lastVal = ta.value;
+    }
+  }
+
+  ta.addEventListener('compositionstart', () => { compActive = true; pendingCaret = -1; });
+  ta.addEventListener('compositionend', () => {
+    compActive = false;
+    if (pendingCaret >= 0){
+      const c = pendingCaret; pendingCaret = -1;
+      setTimeout(() => {
+        if (busy) return;
+        if (c < 1 || c > ta.value.length || ta.value.charAt(c - 1) !== '\n'){ lastVal = ta.value; return; }
+        busy = true;
+        try { mdEnterAfterNewline(ta, c); } finally { busy = false; }
+        lastVal = ta.value;
+        mdGrow(ta); paintPreview();
+      }, 0);
+    } else {
+      mdGrow(ta); paintPreview();
+    }
+  });
+
   ta.addEventListener('keydown', e => {
+    enterSig = null;
     if (composing(e)) return;
     const mod = e.ctrlKey || e.metaKey;
     /* Ctrl/⌘ + B : 굵게 */
@@ -1052,9 +1204,16 @@ function setupMdEditor(){
     if (e.altKey && !mod && keyIs(e, '1', 'Digit1')){ e.preventDefault(); mdNumify(ta); return; }
     if (e.altKey && !mod && keyIs(e, '2', 'Digit2')){ e.preventDefault(); mdBullet(ta); return; }
     /* 미리보기 : Alt+P · Ctrl/⌘ + Shift + P (Ctrl+Enter는 저장과 섞이지 않게 비워 둠) */
-    if (isAltP(e) || isModShiftP(e)){ e.preventDefault(); e.stopPropagation(); setMdPreview(pv.hidden); if (pv.hidden) ta.focus(); return; }
-    if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey){ if (mdEnter(ta)) e.preventDefault(); return; }
+    if (isAltP(e) || isModShiftP(e)){ e.preventDefault(); e.stopPropagation(); mdCommitComposition(); setMdPreview(pv.hidden); if (pv.hidden) ta.focus(); return; }
+    if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey){
+      if (mdEnter(ta)){ e.preventDefault(); markEnter(); }
+      return;
+    }
+    if (e.key === 'Enter'){ skipNewline(); return; }
     if (e.key === 'Tab'){ e.preventDefault(); mdIndent(ta, e.shiftKey ? -1 : 1); }
+  });
+  ta.addEventListener('keyup', e => {
+    if (e.key === 'Enter'){ enterSig = null; skipNextNewline = false; }
   });
   /* 미리보기(보기) 상태에서는 본문 textarea가 숨어 keydown을 못 받는다 → 문서 단위로 같은 키를 받아 편집으로 돌아온다 */
   MD_EDIT.docKey = e => {
@@ -1063,21 +1222,64 @@ function setupMdEditor(){
     if (document.querySelector('.scrim.show')) return;
     if (isAltP(e) || isModShiftP(e)){ e.preventDefault(); setMdPreview(false); ta.focus(); }
   };  document.addEventListener('keydown', MD_EDIT.docKey);
-  /* 소프트 키보드는 Enter가 keydown으로 안 올 수 있다 → beforeinput 보조 */
+  /* 소프트 키보드: Enter가 keydown 없이 beforeinput / input 으로만 올 수 있다.
+     - beforeinput이 취소 가능하면 여기서 미리 처리(키보드 아래 \n 안 남김)
+     - 조합 중이거나 취소 불가면 그냥 두고 input 단계에서 \n 삽입을 감지해 후처리 */
   ta.addEventListener('beforeinput', e => {
-    if (e.isComposing) return;
     if (e.inputType !== 'insertParagraph' && e.inputType !== 'insertLineBreak') return;
+    if (e.isComposing) return;
+    if (skipNextNewline) return;              // Shift+Enter 등은 그냥 줄바꿈 (input 단계에서도 건너뜀)
+    if (enterSig && ta.value === enterSig.v && ta.selectionStart === enterSig.a && ta.selectionEnd === enterSig.b){
+      enterSig = null; e.preventDefault(); return;   // keydown에서 이미 처리한 같은 Enter
+    }
     if (!e.cancelable) return;
     if (mdEnter(ta)) e.preventDefault();
   });
-  ta.addEventListener('input', () => { mdGrow(ta); if (pv && !pv.hidden) pv.innerHTML = mdToHtml(ta.value); });
+  ta.addEventListener('input', e => {
+    if (busy) return;
+    const cur = ta.value;
+    if (cur !== lastVal){
+      const prev = lastVal;
+      const pos = ta.selectionStart;
+      if (pos === ta.selectionEnd && mdIsSingleNewline(prev, cur, pos)){
+        if (skipNextNewline){ skipNextNewline = false; lastVal = cur; }
+        else if (e && e.isComposing){ pendingCaret = pos; lastVal = cur; return; } // 조합 종료 뒤 처리
+        else {
+          lastVal = cur;
+          busy = true;
+          try { mdEnterAfterNewline(ta); } finally { busy = false; }
+          lastVal = ta.value;
+          if (!compActive) mdGrow(ta);
+          paintPreview();
+          return;
+        }
+      } else {
+        lastVal = cur;
+      }
+    }
+    if (!compActive) mdGrow(ta);
+    paintPreview();
+  });
   if (bar){
-    bar.addEventListener('mousedown', e => { if (e.target.closest('[data-mdtb]')) e.preventDefault(); });
+    /* 툴바는 터치/마우스 눌림에서 포커스를 뺏지 않는다 → 한글 조합·커서 유지 */
+    const keepFocus = e => {
+      const b = e.target && e.target.closest ? e.target.closest('[data-mdtb]') : null;
+      if (b && !b.disabled) e.preventDefault();
+    };
+    bar.addEventListener('pointerdown', keepFocus);
+    bar.addEventListener('mousedown', keepFocus);
     bar.addEventListener('click', e => {
       const b = e.target.closest('[data-mdtb]');
       if (!b || b.disabled) return;
       const op = b.dataset.mdtb;
-      if (op === 'preview'){ setMdPreview(pv.hidden); return; }
+      if (op === 'preview'){
+        mdCommitComposition();
+        setMdPreview(pv.hidden);
+        if (pv.hidden) ta.focus();
+        return;
+      }
+      mdCommitComposition();
+      const top = ta.scrollTop;
       if (op === 'num') mdNumify(ta);
       else if (op === 'bullet') mdBullet(ta);
       else if (op === 'h2') mdHeading(ta);
@@ -1085,7 +1287,7 @@ function setupMdEditor(){
       else if (op === 'outdent') mdIndent(ta, -1);
       else if (op === 'bold') mdWrap(ta, '**');
       else if (op === 'mark') mdWrap(ta, '==');
-      ta.focus();
+      mdFocusRestore(ta, top);
     });
   }
   mdGrow(ta);
