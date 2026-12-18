@@ -581,6 +581,12 @@ button.cb,.cb{
 /* ══ 마크다운 입력 · 렌더링 (MD 시안 2026-12-17) ══ */
 .mdwrap{border:1.5px solid var(--line);border-radius:14px;background:var(--surface);overflow:hidden;box-shadow:0 1px 1px rgba(20,23,28,.03)}
 .mdwrap:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent)}
+/* 회의록 편집 / 보기 세그먼트 토글 — 터치 44px 이상 */
+.modeseg{display:flex;gap:5px;padding:6px 7px;border-bottom:1px solid var(--line);background:color-mix(in srgb, var(--bg) 40%, var(--surface))}
+.modebtn{flex:1 1 0;min-width:0;min-height:46px;padding:0 12px;border-radius:11px;border:1.5px solid var(--line);background:var(--surface);font:inherit;font-size:16.5px;font-weight:800;line-height:1;color:var(--sub);display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;touch-action:manipulation}
+.modebtn:active{transform:scale(.98)}
+.modebtn.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent);box-shadow:0 2px 6px color-mix(in srgb, var(--accent) 22%, transparent)}
+.modebtn:focus-visible{outline:2.5px solid var(--accent);outline-offset:2px}
 .mdbar{display:flex;flex-wrap:wrap;align-items:center;gap:4px 5px;padding:6px 7px;border-bottom:1px solid var(--line);background:color-mix(in srgb, var(--bg) 40%, var(--surface))}
 .mdtbs{display:flex;flex-wrap:wrap;align-items:center;gap:4px 5px;flex:1 1 auto;min-width:0}
 .mdsep{flex:0 0 auto;width:1.5px;height:24px;margin:0 3px;background:var(--line)}
@@ -598,7 +604,7 @@ button.cb,.cb{
 }
 .mdarea{border:0!important;border-radius:0!important;box-shadow:none!important;background:transparent!important;min-height:240px;padding:13px 14px;font-size:18px;line-height:1.7;font-weight:600}
 @media (min-width:600px){ .mdarea{min-height:320px} }
-.mdarea[hidden],.md-pv[hidden],.mdhint[hidden]{display:none!important}
+.mdarea[hidden],.md-pv[hidden],.mdhint[hidden],.mdbar[hidden]{display:none!important}
 .md-pv{padding:14px 15px;min-height:200px}
 .md-none{margin:0;color:var(--faint);font-weight:600}
 .mdhint{display:flex;align-items:center;flex-wrap:wrap;gap:3px 5px;padding:5px 10px 7px;border-top:1px solid var(--line);background:color-mix(in srgb, var(--bg) 35%, var(--surface));font-size:13px;font-weight:700;color:var(--faint);line-height:1.3}
@@ -608,6 +614,9 @@ button.cb,.cb{
 .md > *:first-child{margin-top:0}
 .md > *:last-child{margin-bottom:0}
 .md p{margin:0 0 10px}
+.md blockquote{margin:8px 0 10px;padding:7px 12px 7px 13px;border-left:4px solid var(--accent);border-radius:0 10px 10px 0;background:var(--accent-soft);color:var(--ink)}
+.md blockquote p{margin:0 0 6px}
+.md blockquote p:last-child{margin-bottom:0}
 .md .mdh{font-weight:800;letter-spacing:-0.01em;margin:16px 0 8px;line-height:1.35}
 .md h3.mdh{font-size:21px}
 .md h4.mdh{font-size:19.5px;color:var(--sub)}
@@ -627,6 +636,10 @@ button.cb,.cb{
 .md li.mdcbx{padding-left:30px}
 .md li.mdcbx > .mbx{position:absolute;left:2px;top:.24em;width:19px;height:19px;border-radius:5px;border:1.7px solid var(--faint);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:900;color:var(--on-accent);background:transparent}
 .md li.mdcbx.on > .mbx{background:var(--accent);border-color:var(--accent)}
+.md li.mdcbx > button.mbx{left:0;top:.2em;width:22px;height:22px;border:1.8px solid var(--faint);padding:0;font:inherit;font-size:13px;cursor:pointer;touch-action:manipulation}
+.md li.mdcbx > button.mbx::after{content:'';position:absolute;inset:-11px;border-radius:10px}
+.md li.mdcbx > button.mbx:active{transform:scale(.92)}
+.md li.mdcbx > button.mbx:focus-visible{outline:2.5px solid var(--accent);outline-offset:2px}
 .md li.mdcbx.done > .mtx{color:var(--faint);text-decoration:line-through;text-decoration-thickness:1.5px}
 .md strong{font-weight:800;color:var(--ink)}
 .md mark.hl{background:#FCEBA4;color:inherit;padding:.06em .16em;border-radius:4px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
@@ -784,7 +797,7 @@ const MD_MAXLV = 2; /* 3단계까지 가이드선, 더 깊으면 3단계 폭으�
 const mdStripInline = s => String(s == null ? '' : s).replace(/\*\*|==|`/g, '');
 function mdPlain(s){
   return String(s == null ? '' : s).replace(/\r\n?/g, '\n').split('\n')
-    .map(l => l.replace(/^[ \t]*#{1,4}\s+/, '').replace(/^[ \t]*(?:[-*+]\s+\[[ xX]\]\s*|[-*+]\s+|\d{1,3}\.\s+)/, ''))
+    .map(l => l.replace(/^[ \t]*#{1,4}\s+/, '').replace(/^[ \t]*>[ \t]?/, '').replace(/^[ \t]*(?:[-*+]\s+\[[ xX]\]\s*|[-*+]\s+|\d{1,3}\.\s+)/, ''))
     .join('\n');
 }
 function mdInline(escaped){
@@ -801,6 +814,8 @@ function mdLine(s){
   const lvOf = sp => Math.min(MD_MAXLV, Math.floor(sp.replace(/\t/g, '  ').length / 2));
   const h = /^[ \t]*(#{1,4})\s+(.*)$/.exec(raw);
   if (h) return {t: 'h', lv: h[1].length <= 2 ? 3 : 4, text: h[2].trim()};
+  const bq = /^[ \t]*>[ \t]?(.*)$/.exec(raw);
+  if (bq) return {t: 'bq', text: bq[1]};
   const cb = /^([ \t]*)([-*+])\s+\[([ xX])\]\s?(.*)$/.exec(raw);
   if (cb) return {t: 'ul', lv: lvOf(cb[1]), check: cb[3].toLowerCase() === 'x', text: cb[4]};
   const ul = /^([ \t]*)([-*+])\s+(.*)$/.exec(raw);
@@ -809,16 +824,22 @@ function mdLine(s){
   if (ol) return {t: 'ol', lv: lvOf(ol[1]), num: +ol[2], text: ol[3]};
   return {t: 'p', text: raw};
 }
-function mdRenderNode(node, num){
+function mdRenderNode(node, num, opt){
   const it = node.it;
-  const inner = node.kids.length ? mdRenderNodes(node.kids) : '';
+  const inner = node.kids.length ? mdRenderNodes(node.kids, opt) : '';
   if (it.check != null){
-    return '<li class="mdcbx' + (it.check ? ' on done' : '') + '"><span class="mbx" aria-hidden="true">' + (it.check ? '✓' : '') + '</span><span class="mtx">' + mdInline(esc(it.text)) + '</span>' + inner + '</li>';
+    if (opt && opt.check){
+      const lbl = (mdStripInline(String(it.text || '')) || '체크 항목').trim();
+      return '<li class="mdcbx' + (it.check ? ' on done' : '') + '" data-mdline="' + it.line + '">' +
+        '<button type="button" class="mbx" data-mdchk="' + it.line + '" role="checkbox" aria-checked="' + (it.check ? 'true' : 'false') + '" aria-label="' + esc(lbl) + '">' + (it.check ? '✓' : '') + '</button>' +
+        '<span class="mtx">' + mdInline(esc(it.text)) + '</span>' + inner + '</li>';
+    }
+    return '<li class="mdcbx' + (it.check ? ' on done' : '') + '" data-mdline="' + it.line + '"><span class="mbx" aria-hidden="true">' + (it.check ? '✓' : '') + '</span><span class="mtx">' + mdInline(esc(it.text)) + '</span>' + inner + '</li>';
   }
   if (it.t === 'ol') return '<li><span class="nn" aria-hidden="true">' + num + '.</span>' + mdInline(esc(it.text)) + inner + '</li>';
   return '<li>' + mdInline(esc(it.text)) + inner + '</li>';
 }
-function mdRenderNodes(nodes){
+function mdRenderNodes(nodes, opt){
   let out = '', i = 0;
   while (i < nodes.length){
     const t = nodes[i].it.t;
@@ -827,7 +848,7 @@ function mdRenderNodes(nodes){
     while (j < nodes.length && nodes[j].it.t === t){
       /* 적힌 숫자를 그대로 보여 준다(1. → 2. 로 재계산하지 않음) */
       const n = (t === 'ol' && nodes[j].it.num > 0) ? nodes[j].it.num : (startNum + k);
-      html += mdRenderNode(nodes[j], n); k++; j++;
+      html += mdRenderNode(nodes[j], n, opt); k++; j++;
     }
     out += t === 'ol'
       ? '<ol' + (startNum !== 1 ? ' start="' + startNum + '"' : '') + '>' + html + '</ol>'
@@ -836,14 +857,25 @@ function mdRenderNodes(nodes){
   }
   return out;
 }
-function mdToHtml(src){
-  const recs = String(src == null ? '' : src).replace(/\r\n?/g, '\n').split('\n').map(mdLine);
+/* opts.check = true → 체크박스를 누를 수 있는 버튼으로 렌더(회의록 보기 모드) */
+function mdToHtml(src, opts){
+  const opt = opts || {};
+  const recs = String(src == null ? '' : src).replace(/\r\n?/g, '\n').split('\n').map((ln, idx) => { const r = mdLine(ln); r.line = idx; return r; });
   const out = [];
   let i = 0;
   while (i < recs.length){
     const r = recs[i];
     if (r.t === 'blank'){ i++; continue; }
     if (r.t === 'h'){ out.push('<h' + r.lv + ' class="mdh">' + mdInline(esc(r.text)) + '</h' + r.lv + '>'); i++; continue; }
+    if (r.t === 'bq'){
+      let end = i, inner = '';
+      while (end < recs.length && recs[end].t === 'bq'){
+        if (recs[end].text.trim()) inner += '<p>' + mdInline(esc(recs[end].text)) + '</p>';
+        end++;
+      }
+      if (inner) out.push('<blockquote class="mdq">' + inner + '</blockquote>');
+      i = end; continue;
+    }
     if (r.t === 'ol' || r.t === 'ul'){
       let end = i;
       while (end < recs.length){
@@ -862,7 +894,7 @@ function mdToHtml(src){
         if (!stack.length) root.push(node); else stack[stack.length - 1].kids.push(node);
         stack.push(node);
       });
-      out.push(mdRenderNodes(root));
+      out.push(mdRenderNodes(root, opt));
       i = end;
       continue;
     }
@@ -1101,29 +1133,43 @@ function mdIsSingleNewline(prev, cur, caret){
   const cut = caret - 1;
   return cur.slice(0, cut) === prev.slice(0, cut) && cur.slice(caret) === prev.slice(cut);
 }
-function setMdPreview(on){
-  const ta = $('#f-body'), pv = $('#f-body-preview'), btn = $('#md-bar [data-mdtb="preview"]');
+function mdPreviewHtml(ta){
+  return mdToHtml(ta.value, {check: true}) || '<p class="md-none">내용 없음 · ‘편집’을 누르면 적을 수 있어요</p>';
+}
+/* 편집 / 보기 모드 전환 — 입력 내용은 textarea 값 그대로라 모드를 바꿔도 사라지지 않는다 */
+function setMdMode(mode, opts){
+  opts = opts || {};
+  const ta = $('#f-body'), pv = $('#f-body-preview'), bar = $('#md-bar'), hint = $('#md-hint');
   if (!ta || !pv) return;
-  if (on){
-    pv.innerHTML = mdToHtml(ta.value) || '<p class="md-none">내용 없음 · 편집하기를 누르면 돌아갑니다</p>';
-    MD_EDIT.sel = {a: ta.selectionStart, b: ta.selectionEnd, top: ta.scrollTop};
-  } else if (MD_EDIT.sel){
-    try { ta.setSelectionRange(MD_EDIT.sel.a, MD_EDIT.sel.b); } catch (e) {}
+  const view = mode === 'view';
+  if (view){
+    if (MD_EDIT) MD_EDIT.sel = {a: ta.selectionStart, b: ta.selectionEnd, top: ta.scrollTop};
+    pv.innerHTML = mdPreviewHtml(ta);
   }
-  pv.hidden = !on; ta.hidden = on;
-  $$('#md-bar [data-mdtb]').forEach(b => { if (b.dataset.mdtb !== 'preview') b.disabled = on; });
-  if (btn){
-    btn.classList.toggle('on', on);
-    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-    btn.textContent = on ? '편집하기' : '미리보기';
+  pv.hidden = !view;
+  ta.hidden = view;
+  if (bar) bar.hidden = view;
+  if (hint) hint.hidden = view;
+  $$('#md-mode [data-mdmode]').forEach(b => {
+    const on = b.dataset.mdmode === (view ? 'view' : 'edit');
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  if (MD_EDIT) MD_EDIT.mode = view ? 'view' : 'edit';
+  if (!view){
+    mdGrow(ta);
+    if (MD_EDIT && MD_EDIT.sel){
+      try { ta.setSelectionRange(MD_EDIT.sel.a, MD_EDIT.sel.b); } catch (e) {}
+      ta.scrollTop = MD_EDIT.sel.top || 0;
+    }
+    if (opts.focus){ try { ta.focus({preventScroll: true}); } catch (e) {} }
   }
-  if (!on){ mdGrow(ta); if (MD_EDIT.sel) ta.scrollTop = MD_EDIT.sel.top; }
 }
 function setupMdEditor(){
   const ta = $('#f-body'), pv = $('#f-body-preview'), bar = $('#md-bar');
   if (!ta) return;
   if (MD_EDIT && MD_EDIT.docKey) document.removeEventListener('keydown', MD_EDIT.docKey);
-  MD_EDIT = {sel: null};
+  MD_EDIT = {sel: null, mode: 'edit'};
   /* 한글 조합(IME) 중에는 어떤 단축키도 가로채지 않는다 */
   const composing = e => e.isComposing || e.keyCode === 229;
   const keyIs = (e, letter, code) => (e.key || '').toLowerCase() === letter || (e.code || '') === code || (e.code || '') === ('Numpad' + code.slice(-1));
@@ -1149,10 +1195,10 @@ function setupMdEditor(){
 
   MD_EDIT.refresh = () => {
     lastVal = ta.value;
-    if (pv && !pv.hidden) pv.innerHTML = mdToHtml(ta.value) || '<p class="md-none">내용 없음</p>';
+    if (pv && MD_EDIT.mode === 'view') pv.innerHTML = mdPreviewHtml(ta);
     mdGrow(ta);
   };
-  const paintPreview = () => { if (pv && !pv.hidden) pv.innerHTML = mdToHtml(ta.value); };
+  const paintPreview = () => { if (pv && MD_EDIT.mode === 'view') pv.innerHTML = mdPreviewHtml(ta); };
 
   /* 조합 중이면 blur→focus로 마지막 글자를 확정(commit)한 뒤 툴바 동작을 실행한다. */
   function mdCommitComposition(){
@@ -1171,6 +1217,7 @@ function setupMdEditor(){
     }
   }
 
+  MD_EDIT.commit = mdCommitComposition;
   ta.addEventListener('compositionstart', () => { compActive = true; pendingCaret = -1; });
   ta.addEventListener('compositionend', () => {
     compActive = false;
@@ -1203,8 +1250,8 @@ function setupMdEditor(){
     /* Alt + 1/2 : 번호 · 글머리 목록 */
     if (e.altKey && !mod && keyIs(e, '1', 'Digit1')){ e.preventDefault(); mdNumify(ta); return; }
     if (e.altKey && !mod && keyIs(e, '2', 'Digit2')){ e.preventDefault(); mdBullet(ta); return; }
-    /* 미리보기 : Alt+P · Ctrl/⌘ + Shift + P (Ctrl+Enter는 저장과 섞이지 않게 비워 둠) */
-    if (isAltP(e) || isModShiftP(e)){ e.preventDefault(); e.stopPropagation(); mdCommitComposition(); setMdPreview(pv.hidden); if (pv.hidden) ta.focus(); return; }
+    /* 편집↔보기 전환 : Alt+P · Ctrl/⌘ + Shift + P (Ctrl+Enter는 저장과 섞이지 않게 비워 둠) */
+    if (isAltP(e) || isModShiftP(e)){ e.preventDefault(); e.stopPropagation(); mdCommitComposition(); setMdMode(MD_EDIT.mode === 'view' ? 'edit' : 'view'); if (MD_EDIT.mode === 'edit') ta.focus(); return; }
     if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey){
       if (mdEnter(ta)){ e.preventDefault(); markEnter(); }
       return;
@@ -1215,13 +1262,28 @@ function setupMdEditor(){
   ta.addEventListener('keyup', e => {
     if (e.key === 'Enter'){ enterSig = null; skipNextNewline = false; }
   });
-  /* 미리보기(보기) 상태에서는 본문 textarea가 숨어 keydown을 못 받는다 → 문서 단위로 같은 키를 받아 편집으로 돌아온다 */
+  /* 보기 상태에서는 본문 textarea가 숨어 keydown을 못 받는다 → 문서 단위로 같은 키를 받아 편집으로 돌아온다 */
   MD_EDIT.docKey = e => {
-    if (!pv || pv.hidden || composing(e)) return;
+    if (!pv || !document.body.contains(pv) || MD_EDIT.mode !== 'view' || composing(e)) return;
     if (e.target === ta) return;
     if (document.querySelector('.scrim.show')) return;
-    if (isAltP(e) || isModShiftP(e)){ e.preventDefault(); setMdPreview(false); ta.focus(); }
+    if (isAltP(e) || isModShiftP(e)){ e.preventDefault(); setMdMode('edit', {focus: true}); }
   };  document.addEventListener('keydown', MD_EDIT.docKey);
+  /* 보기 모드 체크박스 — 누르면 원문의 [ ] ↔ [x] 를 바꿔 저장 대상으로 반영 */
+  if (pv) pv.addEventListener('click', e => {
+    const b = e.target && e.target.closest ? e.target.closest('[data-mdchk]') : null;
+    if (!b) return;
+    const idx = parseInt(b.dataset.mdchk, 10);
+    const lines = ta.value.split('\n');
+    if (!(idx >= 0 && idx < lines.length)) return;
+    const m = /^([ \t]*[-*+]\s+\[)([ xX])(\])/.exec(lines[idx]);
+    if (!m) return;
+    lines[idx] = m[1] + (m[2] === ' ' ? 'x' : ' ') + ']' + lines[idx].slice(m[0].length);
+    ta.value = lines.join('\n');
+    mdFire(ta);
+    const nb = pv.querySelector('[data-mdchk="' + idx + '"]');
+    if (nb){ try { nb.focus({preventScroll: true}); } catch (e2) {} }
+  });
   /* 소프트 키보드: Enter가 keydown 없이 beforeinput / input 으로만 올 수 있다.
      - beforeinput이 취소 가능하면 여기서 미리 처리(키보드 아래 \n 안 남김)
      - 조합 중이거나 취소 불가면 그냥 두고 input 단계에서 \n 삽입을 감지해 후처리 */
@@ -1272,12 +1334,6 @@ function setupMdEditor(){
       const b = e.target.closest('[data-mdtb]');
       if (!b || b.disabled) return;
       const op = b.dataset.mdtb;
-      if (op === 'preview'){
-        mdCommitComposition();
-        setMdPreview(pv.hidden);
-        if (pv.hidden) ta.focus();
-        return;
-      }
       mdCommitComposition();
       const top = ta.scrollTop;
       if (op === 'num') mdNumify(ta);
@@ -2075,6 +2131,10 @@ function openMeetingForm(editId){
     '<div class="field" style="margin-top:13px">' +
     '<div class="label">결정 · 핵심 내용 <span class="must">필수</span><span class="hint" id="f-body-count"></span></div>' +
     '<div class="mdwrap" id="md-wrap">' +
+    '<div class="modeseg" id="md-mode" role="group" aria-label="회의록 편집·보기 전환">' +
+    '<button class="modebtn on" type="button" data-mdmode="edit" aria-pressed="true">편집</button>' +
+    '<button class="modebtn" type="button" data-mdmode="view" aria-pressed="false">보기</button>' +
+    '</div>' +
     '<div class="mdbar" id="md-bar" role="toolbar" aria-label="마크다운 입력 도구">' +
     '<div class="mdtbs">' +
     '<button class="mdtb" type="button" data-mdtb="num" title="번호 목록 (Ctrl+Shift+7 · Alt+1)" aria-label="번호 목록">1.</button>' +
@@ -2085,12 +2145,10 @@ function openMeetingForm(editId){
     '<button class="mdtb" type="button" data-mdtb="mark" title="형광펜 (Ctrl+Shift+H)" aria-label="형광펜">형광</button>' +
     '<button class="mdtb" type="button" data-mdtb="h2" title="소제목 (##)" aria-label="소제목">##</button>' +
     '</div>' +
-    '<span class="mdsep" aria-hidden="true"></span>' +
-    '<button class="mdtb pv" type="button" data-mdtb="preview" aria-pressed="false" title="미리보기 (Alt+P · Ctrl+Shift+P)" aria-label="미리보기">미리보기</button>' +
     '</div>' +
     '<textarea class="area mdarea" id="f-body" spellcheck="false" autocapitalize="off" autocorrect="off" enterkeyhint="enter" placeholder="결정된 내용을 한 줄에 하나씩 적어 주세요">' + esc(F.body) + '</textarea>' +
     '<div class="md md-pv" id="f-body-preview" hidden></div>' +
-    '<div class="mdhint"><kbd>Enter</kbd> 다음 번호<kbd>Tab</kbd> 들여쓰기<kbd>Shift Tab</kbd> 내어쓰기<kbd>Ctrl B</kbd> 굵게<kbd>Ctrl Shift H</kbd> 형광<kbd>Alt P</kbd> 미리보기</div>' +
+    '<div class="mdhint" id="md-hint"><kbd>Enter</kbd> 다음 번호<kbd>Tab</kbd> 들여쓰기<kbd>Shift Tab</kbd> 내어쓰기<kbd>Ctrl B</kbd> 굵게<kbd>Ctrl Shift H</kbd> 형광<kbd>Alt P</kbd> 편집·보기</div>' +
     '</div>' +
     '</div>' +
     '<div class="field">' +
@@ -2280,6 +2338,14 @@ function openMeetingForm(editId){
   paintRawNote();
   updateSafety();
   setupMdEditor();
+  /* 기존 회의록은 '보기'가 기본, 새 회의록은 '편집'이 기본 */
+  setMdMode(m ? 'view' : 'edit');
+  $$('#md-mode [data-mdmode]').forEach(b => b.addEventListener('click', () => {
+    const mode = b.dataset.mdmode;
+    if (!MD_EDIT || MD_EDIT.mode === mode) return;
+    if (MD_EDIT.commit) MD_EDIT.commit();
+    setMdMode(mode, {focus: mode === 'edit'});
+  }));
 
   /* 이벤트 */
   $('#f-title').addEventListener('input', e => {
@@ -2843,7 +2909,7 @@ function tplApplyNow(tpl, mode){
   const text = String(tpl.body || '').replace(/\r\n?/g, '\n');
   if (!text.trim()){ toast('템플릿 본문이 비어 있어요'); return; }
   const pv = $('#f-body-preview');
-  if (pv && !pv.hidden) setMdPreview(false);
+  if (pv && !pv.hidden) setMdMode('edit');
   let ins = text, base = 0, append = (mode === 'append') && !!ta.value.trim();
   if (append){
     const cur = ta.value;

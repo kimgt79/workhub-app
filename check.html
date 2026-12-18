@@ -59,7 +59,7 @@
     } else add('기존 데이터', true, '아직 없음(앱을 한 번 열면 생김)');
   } catch (e) { add('기존 데이터', false, String(e && e.name || e)); }
   // 앱 코드 캐시: 기대 버전(sw.js VERSION과 같은 값)이 들어와야 새 코드로 바뀐 것
-  const EXPECT_CACHE = 'workhub-v3';
+  const EXPECT_CACHE = 'workhub-v4';
   try {
     const ks = await caches.keys();
     const hasNew = ks.indexOf(EXPECT_CACHE) >= 0;
