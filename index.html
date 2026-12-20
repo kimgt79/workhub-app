@@ -697,6 +697,23 @@ button.cb,.cb{
 .pv-item .pv-tx{flex:1;min-width:0}
 .pv-item .pv-tx b{display:block;font-size:14px;font-weight:800;color:var(--sub)}
 .pv-item .pv-tx span{display:block;font-size:15.5px;font-weight:700;color:var(--ink);white-space:pre-line;overflow-wrap:anywhere;margin-top:1px}
+/* v6 액션 아이템 추출 */
+.axbtn{width:100%;margin-top:10px;min-height:46px;font-size:16px}
+.ax-sum{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.ax-sum span{font-size:14px;font-weight:800;border-radius:8px;padding:3px 8px;background:var(--accent-soft);color:var(--accent)}
+.ax-sum span.mut{background:color-mix(in srgb, var(--faint) 14%, transparent);color:var(--sub)}
+.ax-list{display:flex;flex-direction:column;gap:8px}
+.ax-row{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;background:var(--surface);border:1px solid var(--line);border-radius:14px}
+.ax-row.dup{opacity:.78}
+.ax-row .ax-ck{flex:0 0 46px;min-height:46px;display:flex;align-items:center;justify-content:center;margin:-2px 0 0 -8px;cursor:pointer}
+.ax-row .ax-ck input{width:24px;height:24px;margin:0;accent-color:var(--accent)}
+.ax-row .ax-b{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.ax-row .ax-t{min-height:46px;font-size:17px;padding:9px 12px}
+.ax-row .ax-m{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px}
+.ax-row .ax-m .input{min-height:46px;font-size:17px;padding:8px 10px}
+.ax-row .ax-src{font-size:13.5px;font-weight:600;color:var(--faint);overflow-wrap:anywhere}
+.ax-row .ax-dup{display:inline-block;font-size:13px;font-weight:800;color:var(--amber);background:var(--amber-soft);border-radius:6px;padding:1px 6px;margin-right:6px}
+.t-owner{font-size:14px;font-weight:700;color:var(--sub)}
 .pv-item .pv-tx .pv-h{font-size:13.5px;font-weight:600;color:var(--faint);margin-left:4px}
 .pv-note{font-size:13.5px;font-weight:600;color:var(--faint);margin:8px 0 0;line-height:1.5}
 
@@ -2206,7 +2223,7 @@ function newFormState(m, linkedTodos){
     tags: new Set(m ? (m.tags || []) : []),
     manual: {},
     body: m ? (m.body || '') : '',
-    todos: (linkedTodos || []).map(t => ({id: t.id, text: t.text || '', due: t.due || '', done: !!t.done})),
+    todos: (linkedTodos || []).map(t => ({id: t.id, text: t.text || '', due: t.due || '', done: !!t.done, note: t.note || ''})),
     raw_text: m ? (m.raw_text || '') : '',
     touched: {title: false, body: false, todos: false, tags: false},
     nonident_ok: m ? (m.nonident_ok !== false) : true,
@@ -2284,7 +2301,7 @@ function openMeetingForm(editId){
     '</div>' +
     '</div>' +
     '<div class="field">' +
-    '<div class="label">후속 할 일 <span class="opt">선택</span><button class="addhint" type="button" id="f-add-todo">＋ 추가</button></div>' +
+    '<div class="label">후속 할 일 <span class="opt">선택</span><button class="addhint" type="button" id="f-extract" title="본문에서 할 일 후보 추출">⚡ 액션 추출</button><button class="addhint" type="button" id="f-add-todo" style="margin-left:10px">＋ 추가</button></div>' +
     '<div class="todos" id="f-todos"></div>' +
     '</div>' +
     '<div id="f-safety"></div>' +
@@ -2370,6 +2387,7 @@ function openMeetingForm(editId){
         '<div class="t-meta">' +
         '<button class="duebtn' + (t.due ? '' : ' none') + '" type="button" data-tdue="' + i + '">' + (t.due ? '📅 기한 ' + fmtShort(t.due) : '＋ 기한') + '</button>' +
         (dd ? '<span class="dd ' + dd.cls + '">' + dd.txt + '</span>' : '') +
+        (t.note ? '<span class="t-owner">' + esc(t.note) + '</span>' : '') +
         (t.done ? '<span class="doneflag">완료됨</span>' : '') +
         '</div></div>' +
         '<button class="tdel" type="button" data-tdel="' + i + '" aria-label="할 일 삭제">✕</button>' +
@@ -2494,6 +2512,22 @@ function openMeetingForm(editId){
     }});
   });
   $('#f-add-todo').addEventListener('click', () => addFormTodoRow());
+  $('#f-extract').addEventListener('click', () => {
+    if (MD_EDIT && MD_EDIT.commit) MD_EDIT.commit();
+    const bo = $('#f-body'); if (bo && bo.value !== F.body){ F.body = bo.value; }
+    const linkedNow = F.id ? S.todos.filter(t => t.meeting_id === F.id && !t.deleted_at) : [];
+    openActionSheet({
+      body: F.body, date: F.date || todayStr(),
+      existing: linkedNow.concat(F.todos.filter(t => (t.text || '').trim())),
+      onAdd: items => {
+        F.todos = F.todos.filter(t => (t.text || '').trim() || t.id);
+        items.forEach(it => F.todos.push({id: null, text: it.text, due: it.due || '', done: false, note: it.owner ? '담당: ' + it.owner : ''}));
+        F.touched.todos = true; markDirty();
+        paintFormTodos(); scheduleSafety();
+        toast('할 일 ' + items.length + '건 추가 · [저장]하면 대시보드에 반영돼요');
+      }
+    });
+  });
   $('#f-paste').addEventListener('click', openPasteSheet);
   $('#f-tmpl').addEventListener('click', openTemplateSheet);
   $('#f-tags-toggle').addEventListener('click', () => {
@@ -2596,7 +2630,7 @@ async function commitMeeting(){
   try {
     const date = F.date || todayStr();
     const tags = Array.from(F.tags);
-    const todoDrafts = F.todos.map(t => ({id: t.id || null, text: (t.text || '').trim(), due: t.due || '', done: !!t.done})).filter(t => t.text);
+    const todoDrafts = F.todos.map(t => ({id: t.id || null, text: (t.text || '').trim(), due: t.due || '', done: !!t.done, note: t.note || ''})).filter(t => t.text);
     const now = nowISO();
     const hits = findSensitive([title, body].concat(todoDrafts.map(t => t.text)).join('\n'));
     const nonidentOk = hits.length === 0;
@@ -2617,7 +2651,7 @@ async function commitMeeting(){
       meetingId = prefix + String(max + 1).padStart(3, '0');
       meetingRec = {id: meetingId, date: date, title: title, tags: tags, body: body, raw_text: F.raw_text || '', nonident_ok: nonidentOk, search: search, created_at: now, updated_at: now, edit_count: 0, deleted_at: null, sample: !!F.sample};
       todoDrafts.forEach(t => {
-        todoPuts.push({id: uid('t'), meeting_id: meetingId, text: t.text, due: t.due, done: 0, done_at: null, src_hash: hashStr(normTodo(t.text)), note: '', created_at: now, updated_at: now, deleted_at: null, sample: !!F.sample});
+        todoPuts.push({id: uid('t'), meeting_id: meetingId, text: t.text, due: t.due, done: 0, done_at: null, src_hash: hashStr(normTodo(t.text)), note: t.note || '', created_at: now, updated_at: now, deleted_at: null, sample: !!F.sample});
         addedTodos++;
       });
     } else {
@@ -2632,11 +2666,11 @@ async function commitMeeting(){
         }
         if (ex){
           used.add(ex.id);
-          todoPuts.push(Object.assign({}, ex, {text: t.text, due: t.due, updated_at: now}));
+          todoPuts.push(Object.assign({}, ex, {text: t.text, due: t.due, updated_at: now}, t.note && !ex.note ? {note: t.note} : {}));
         } else {
           const nid = uid('t');
           used.add(nid);
-          todoPuts.push({id: nid, meeting_id: meetingId, text: t.text, due: t.due, done: 0, done_at: null, src_hash: hashStr(normTodo(t.text)), note: '', created_at: now, updated_at: now, deleted_at: null, sample: !!old.sample});
+          todoPuts.push({id: nid, meeting_id: meetingId, text: t.text, due: t.due, done: 0, done_at: null, src_hash: hashStr(normTodo(t.text)), note: t.note || '', created_at: now, updated_at: now, deleted_at: null, sample: !!old.sample});
           addedTodos++;
         }
       });
@@ -2665,34 +2699,215 @@ async function commitMeeting(){
 }
 
 /* ═══════════ 8. 삼성노트 메모 붙여넣기 파싱 ═══════════ */
-function resolveDateParts(y, mo, da){
-  let year = y ? +y : new Date().getFullYear();
+function resolveDateParts(y, mo, da, base){
+  const b = base || todayStr();
+  let year = y ? +y : parseDS(b).getFullYear();
   const mm = Math.max(1, Math.min(12, +mo)), dd = Math.max(1, Math.min(31, +da));
   let d = new Date(year, mm - 1, dd);
   if (!y){
-    const t = parseDS(todayStr());
+    const t = parseDS(b);
     if ((t.getTime() - d.getTime()) > 180 * 86400000){ d = new Date(year + 1, mm - 1, dd); }
   }
   return toDS(d);
 }
-function extractDue(text){
+/* base: 상대 날짜(내일·요일·D-n) 기준일 'YYYY-MM-DD' · 생략하면 오늘 (기존 호출 그대로) */
+function extractDue(text, base){
   const s = String(text || '');
+  const B = base || todayStr();
   let m;
-  if ((m = s.match(/(\d{1,2})\s*[\/.]\s*(\d{1,2})/))) return resolveDateParts(null, m[1], m[2]);
-  if ((m = s.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/))) return resolveDateParts(null, m[1], m[2]);
-  if (/모레/.test(s)) return addDaysStr(todayStr(), 2);
-  if (/내일/.test(s)) return addDaysStr(todayStr(), 1);
-  if (/(오늘|금일)/.test(s)) return todayStr();
-  if ((m = s.match(/(\d+)\s*일\s*(?:까지|내|이내|전)/))) return addDaysStr(todayStr(), +m[1]);
+  if ((m = s.match(/(\d{1,2})\s*[\/.]\s*(\d{1,2})/))) return resolveDateParts(null, m[1], m[2], B);
+  if ((m = s.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/))) return resolveDateParts(null, m[1], m[2], B);
+  if (/모레/.test(s)) return addDaysStr(B, 2);
+  if (/내일/.test(s)) return addDaysStr(B, 1);
+  if (/(오늘|금일)/.test(s)) return B;
+  if ((m = s.match(/(\d+)\s*일\s*(?:까지|내|이내|전)/))) return addDaysStr(B, +m[1]);
   if ((m = s.match(/(다음\s*주\s*)?(월|화|수|목|금|토|일)요일/))){
     const wd = '일월화수목금토'.indexOf(m[2]);
-    const cur = parseDS(todayStr()).getDay();
+    const cur = parseDS(B).getDay();
     let diff = (wd - cur + 7) % 7;
     if (m[1]) diff = (diff === 0 ? 7 : diff) + 7;
-    return addDaysStr(todayStr(), diff);
+    return addDaysStr(B, diff);
   }
-  if ((m = s.match(/D-(\d+)/))) return addDaysStr(todayStr(), +m[1]);
+  if ((m = s.match(/D-(\d+)/))) return addDaysStr(B, +m[1]);
   return '';
+}
+/* ═══════════ 8-1. 액션 아이템 1초 추출 (v6 · 100% 기기 내 정규식) ═══════════ */
+const AX_NOT_OWNER = /^(완료|진행|진행중|예정|검토|보류|긴급|필수|선택|확인|공유|참고|미정|협의|재발|임시|가명|담당자|기한|마감|오늘|내일|모레)$/;
+const AX_HEAD = /^(?:#{1,6}\s*)?(?:\*\*)?\s*(?:후속\s*할\s*일|할\s*일|할일|액션\s*아이템|액션아이템|Action\s*Items?|To-?do\s*(?:list)?|TODO)\s*(?:\*\*)?\s*[:：]?\s*(?:\(\s*\d+\s*건?\s*\))?\s*$/i;
+const AX_MARK = /^(?:TODO|To-?do|할\s*일|ACTION|액션\s*아이템|액션아이템|액션|후속\s*할\s*일|후속)\s*(?:\*\*)?\s*[:：]\s*(.+)$/i;
+const AX_BULLET = /^(?:[-*+•·]|\d+(?:\.\d+)*[.)])\s+(.*)$/;
+const AX_DONE = /^(?:\[\s*[xX✓✔]\s*\]|[☑✔✅☒])\s*/;
+const AX_OPEN = /^(?:\[\s?\]|[□☐])\s*(.*)$/;
+/* 요일 → base 기준 날짜. same: 같은 요일이면 0(이번 주) / 7(다음 주) */
+function axWeekday(base, wdCh, which){
+  const wd = '일월화수목금토'.indexOf(wdCh);
+  const b = parseDS(base), cur = b.getDay();
+  if (which === 'next'){
+    const monOff = (cur + 6) % 7;               /* base 주의 월요일까지 거리 */
+    return addDaysStr(base, -monOff + 7 + (wd + 6) % 7);
+  }
+  if (which === 'this'){
+    const monOff = (cur + 6) % 7;
+    const d = addDaysStr(base, -monOff + (wd + 6) % 7);
+    return d < base ? addDaysStr(d, 7) : d;
+  }
+  let diff = (wd - cur + 7) % 7;
+  if (diff === 0) diff = 7;                     /* 회의일과 같은 요일 → 다음 주 */
+  return addDaysStr(base, diff);
+}
+/* 한 줄에서 기한을 찾아 {due, rest}로 돌려준다 (찾은 표기는 제목에서 뗀다) */
+function axTakeDue(s, base){
+  let due = '', m;
+  const cut = re => { s = s.replace(re, ' '); };
+  if ((m = s.match(/[(（\[]\s*(?:기한|마감|due)\s*[:：]?\s*([^)）\]]+)[)）\]]/i))){ due = axParseDue(m[1], base); cut(m[0]); }
+  else if ((m = s.match(/(?:기한|마감)\s*[:：]\s*((?:\d{4}-\d{1,2}-\d{1,2})|(?:\d{1,2}\s*[\/.]\s*\d{1,2})|(?:\d{1,2}\s*월\s*\d{1,2}\s*일)|(?:이번\s*주|다음\s*주|차주|금주)?\s*[월화수목금토일]요일|오늘|금일|내일|모레|D-\d+)\s*(?:까지)?/i))){ due = axParseDue(m[1], base); cut(m[0]); }
+  else if ((m = s.match(/~?\s*(\d{4})-(\d{1,2})-(\d{1,2})\s*(?:까지)?/))){ due = resolveDateParts(m[1], m[2], m[3], base); cut(m[0]); }
+  else if ((m = s.match(/~\s*(\d{1,2})\s*[\/.]\s*(\d{1,2})\s*(?:까지)?/)) || (m = s.match(/(\d{1,2})\s*[\/.]\s*(\d{1,2})\s*까지/))){ due = resolveDateParts(null, m[1], m[2], base); cut(m[0]); }
+  else if ((m = s.match(/~?\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일\s*(?:까지)?/))){ due = resolveDateParts(null, m[1], m[2], base); cut(m[0]); }
+  else if ((m = s.match(/(오늘|금일|내일|모레)\s*(?:까지|중)/))){ due = addDaysStr(base, {오늘: 0, 금일: 0, 내일: 1, 모레: 2}[m[1]]); cut(m[0]); }
+  else if ((m = s.match(/(이번\s*주|금주|다음\s*주|차주)?\s*([월화수목금토일])요일\s*(?:까지|중)?/))){
+    const w = m[1] ? (/다음|차주/.test(m[1]) ? 'next' : 'this') : '';
+    due = axWeekday(base, m[2], w); cut(m[0]);
+  }
+  else if ((m = s.match(/D\s*-\s*(\d+)/i))){ due = addDaysStr(base, +m[1]); cut(m[0]); }
+  else if ((m = s.match(/(\d+)\s*일\s*(?:내|이내|안에)/))){ due = addDaysStr(base, +m[1]); cut(m[0]); }
+  return {due: due, rest: s};
+}
+function axParseDue(tok, base){
+  const t = String(tok || '').trim();
+  let m;
+  if ((m = t.match(/(\d{4})-(\d{1,2})-(\d{1,2})/))) return resolveDateParts(m[1], m[2], m[3], base);
+  if ((m = t.match(/(이번\s*주|금주|다음\s*주|차주)?\s*([월화수목금토일])요일/))) return axWeekday(base, m[2], m[1] ? (/다음|차주/.test(m[1]) ? 'next' : 'this') : '');
+  return extractDue(t, base);
+}
+/* 담당자: '담당: 홍길동' · '담당자: 홍길동' · '@홍길동' · 끝의 '(홍길동)' */
+function axTakeOwner(s){
+  let owner = '', m;
+  if ((m = s.match(/[(（]?\s*담당(?:자)?\s*[:：]\s*([가-힣]{2,4})(?![가-힣])\s*[)）]?/))){ owner = m[1]; s = s.replace(m[0], ' '); }
+  else if ((m = s.match(/@\s?([가-힣]{2,4})(?![가-힣])/))){ owner = m[1]; s = s.replace(m[0], ' '); }
+  else if ((m = s.match(/[(（]\s*([가-힣]{2,4})\s*[)）]\s*[.,·]?\s*$/)) && !AX_NOT_OWNER.test(m[1])){ owner = m[1]; s = s.replace(m[0], ' '); }
+  return {owner: owner, rest: s};
+}
+function axCleanTitle(s){
+  return String(s || '')
+    .replace(/\*\*|==|~~/g, '')
+    .replace(/[(（\[]\s*[)）\]]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s~,·:：\-–—/]+|[\s~,·:：\-–—/]+$/g, '')
+    .trim();
+}
+/* 본문 → 할 일 후보 [{text, owner, due, src}] · base = 회의 날짜 */
+function extractActions(body, base){
+  const B = base || todayStr();
+  const lines = String(body || '').replace(/\r/g, '').replace(/ /g, ' ').split('\n');
+  const out = [], seen = new Set();
+  let inSec = false, skipped = 0;
+  lines.forEach(raw => {
+    const line = raw.trim();
+    if (!line){ return; }
+    if (AX_HEAD.test(line)){ inSec = true; return; }
+    let item = null, mm;
+    /* 불릿·번호 떼기 */
+    const bm = line.match(AX_BULLET);
+    let core = bm ? bm[1].trim() : line;
+    const isHeading = /^#{1,6}\s/.test(line);
+    if (isHeading){ inSec = false; return; }
+    if (AX_DONE.test(core)){ skipped++; return; }
+    if ((mm = core.match(AX_OPEN))) item = mm[1];
+    else if ((mm = core.replace(/^\*\*/, '').match(AX_MARK))) item = mm[1];
+    else if (inSec && bm) item = core;
+    else if (inSec && !bm){ inSec = false; }
+    if (item == null) return;
+    /* '- [ ] TODO: …' 처럼 겹친 마커 한 번 더 떼기 */
+    if ((mm = item.match(AX_MARK))) item = mm[1];
+    const d = axTakeDue(item, B);
+    const o = axTakeOwner(d.rest);
+    let due = d.due;
+    let rest = o.rest;
+    if (!due){ const d2 = axTakeDue(rest, B); due = d2.due; rest = d2.rest; }
+    const text = axCleanTitle(rest);
+    if (!text) return;
+    const k = normTodo(text);
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push({text: text, owner: o.owner, due: due, src: line});
+  });
+  out.skippedDone = skipped;
+  return out;
+}
+function ownerFromNote(note){ const m = String(note || '').match(/담당\s*[:：]\s*([^\s·,]+)/); return m ? m[1] : ''; }
+/* 후보 시트 · ctx = {body, date, existing:[{text}], sample, onAdd(items)} */
+function openActionSheet(ctx){
+  const t0 = performance.now();
+  const cands = extractActions(ctx.body, ctx.date);
+  const ms = Math.max(1, Math.round(performance.now() - t0));
+  const exKeys = new Set((ctx.existing || []).map(t => normTodo(t.text)));
+  const exHash = new Set((ctx.existing || []).map(t => t.src_hash).filter(Boolean));
+  cands.forEach(c => { c.dup = exKeys.has(normTodo(c.text)) || exHash.has(hashStr(normTodo(c.text))); });
+  const names = uniq([].concat(cands.map(c => c.owner), S.todos.filter(t => !t.deleted_at).map(t => ownerFromNote(t.note))).filter(Boolean));
+  const newN = cands.filter(c => !c.dup).length;
+  const ownerSel = (i, cur) => '<select class="input" data-axo="' + i + '" aria-label="담당">' +
+    '<option value="">담당 없음</option>' + names.map(n => '<option value="' + esc(n) + '"' + (n === cur ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select>';
+  let html = '<h3>액션 아이템 추출</h3>' +
+    '<p class="desc">회의 날짜 ' + fmtShort(ctx.date) + ' 기준으로 ‘내일·월요일’ 같은 기한을 계산했어요 · 기기 안에서만 처리</p>';
+  if (!cands.length){
+    html += '<div class="tempty" style="font-size:17px">추출한 액션 아이템이 없어요</div>' +
+      '<p class="desc" style="margin-top:6px">‘- [ ] 할 일’, ‘TODO: …’, ‘할 일’ 소제목 아래 ‘- 항목’처럼 적으면 잡혀요' + (cands.skippedDone ? ' · 완료 체크 ' + cands.skippedDone + '건 제외' : '') + '</p>' +
+      '<div class="row"><button class="btn" type="button" data-ax="close">닫기</button></div>';
+  } else {
+    html += '<div class="ax-sum"><span>후보 ' + cands.length + '건</span>' +
+      (cands.length - newN ? '<span class="mut">이미 등록 ' + (cands.length - newN) + '</span>' : '') +
+      (cands.skippedDone ? '<span class="mut">완료 체크 제외 ' + cands.skippedDone + '</span>' : '') +
+      '<span class="mut">' + ms + 'ms</span></div>' +
+      '<div class="ax-list">' + cands.map((c, i) =>
+        '<div class="ax-row' + (c.dup ? ' dup' : '') + '">' +
+        '<label class="ax-ck"><input type="checkbox" data-axc="' + i + '"' + (c.dup ? '' : ' checked') + ' aria-label="선택"></label>' +
+        '<div class="ax-b">' +
+        '<input class="input ax-t" data-axt="' + i + '" value="' + esc(c.text) + '" autocomplete="off" aria-label="할 일 제목">' +
+        '<div class="ax-m">' + ownerSel(i, c.owner) +
+        '<input class="input" type="date" data-axd="' + i + '" value="' + esc(c.due) + '" aria-label="기한"></div>' +
+        '<div class="ax-src">' + (c.dup ? '<span class="ax-dup">이미 등록됨</span>' : '') + esc(c.src) + '</div>' +
+        '</div></div>').join('') + '</div>' +
+      '<div class="row"><button class="btn" type="button" data-ax="close">닫기</button>' +
+      '<button class="btn accent" type="button" data-ax="add">선택 항목 할 일에 추가</button></div>';
+  }
+  const sh = openModal(html);
+  $$('[data-ax="close"]', sh.el).forEach(b => b.addEventListener('click', sh.close));
+  const addBtn = $('[data-ax="add"]', sh.el);
+  if (!addBtn) return sh;
+  const paintCount = () => {
+    const n = $$('[data-axc]', sh.el).filter(x => x.checked).length;
+    addBtn.textContent = n ? '선택 ' + n + '건 할 일에 추가' : '선택 항목 할 일에 추가';
+    addBtn.disabled = !n;
+  };
+  $$('[data-axc]', sh.el).forEach(x => x.addEventListener('change', paintCount));
+  paintCount();
+  addBtn.addEventListener('click', async () => {
+    const picked = [];
+    $$('[data-axc]', sh.el).forEach(x => {
+      if (!x.checked) return;
+      const i = +x.dataset.axc;
+      const text = ($('[data-axt="' + i + '"]', sh.el).value || '').trim();
+      if (!text) return;
+      picked.push({text: text, owner: $('[data-axo="' + i + '"]', sh.el).value || '', due: $('[data-axd="' + i + '"]', sh.el).value || ''});
+    });
+    if (!picked.length){ toast('추가할 항목을 골라 주세요'); return; }
+    addBtn.disabled = true;
+    try { await ctx.onAdd(picked); sh.close(); }
+    catch (err){ console.error(err); addBtn.disabled = false; toast('추가에 실패했어요 — 다시 시도해 주세요'); }
+  });
+  return sh;
+}
+/* 상세 화면: 선택 후보를 todos 스토어에 바로 일괄 등록 */
+async function addExtractedTodos(m, items){
+  const now = nowISO();
+  const tx = db.transaction(['todos'], 'readwrite');
+  const ts = tx.objectStore('todos');
+  items.forEach(it => ts.put({id: uid('t'), meeting_id: m.id, text: it.text, due: it.due || '', done: 0, done_at: null, src_hash: hashStr(normTodo(it.text)), note: it.owner ? '담당: ' + it.owner : '', created_at: now, updated_at: now, deleted_at: null, sample: !!m.sample}));
+  await txDone(tx);
+  await loadAll();
+  refreshView();
+  toast('할 일 ' + items.length + '건 추가');
 }
 function parseMemo(raw){
   const out = {title: '', date: '', bodyLines: [], todos: [], tags: new Set()};
@@ -3405,7 +3620,8 @@ function renderDetail(id){
     '<div class="dmetarow" style="padding-top:0;font-weight:600;color:var(--faint)">마지막 수정 ' + fmtDT(m.updated_at) + ' · ' + (m.edit_count ? '수정 ' + m.edit_count + '회' : '처음 저장') + '</div>' +
     '<div class="card dcard" style="margin-top:10px"><h4>결정 · 핵심 내용</h4>' +
     '<div class="dbody md">' + (String(m.body || '').trim() ? mdToHtml(m.body) : '<p style="color:var(--faint)">내용 없음</p>') + '</div></div>' +
-    '<div class="card dcard" style="margin-top:10px"><h4>후속 할 일 <span>· ' + todos.length + '건 · 완료 ' + doneN + '</span></h4>' + todoRows + '</div>' +
+    '<div class="card dcard" style="margin-top:10px"><h4>후속 할 일 <span>· ' + todos.length + '건 · 완료 ' + doneN + '</span></h4>' + todoRows +
+    '<button class="btn ghost axbtn" type="button" id="d-extract">⚡ 액션 추출 · 본문에서 할 일 찾기</button></div>' +
     rawCard +
     '<div class="savedrow">' + ICON.lock + ' 이 태블릿에만 저장 · 열람·수정·삭제 모두 기기 안에서</div>' +
     '<div class="dfoot">백업 ' + (lastEx ? fmtDT(lastEx) + ' · ' : '아직 없음 · ') + '[삭제]해도 휴지통에서 복구할 수 있고, 백업 파일은 남습니다</div>' +
@@ -3416,6 +3632,10 @@ function renderDetail(id){
   $('#d-back').addEventListener('click', () => goBack('#/db'));
   $('#d-edit').addEventListener('click', () => go('#/edit/' + encodeURIComponent(m.id)));
   $$('[data-dtodo]', $('#view')).forEach(b => b.addEventListener('click', () => toggleTodo(b.dataset.dtodo)));
+  $('#d-extract').addEventListener('click', () => openActionSheet({
+    body: m.body, date: m.date || todayStr(), existing: todos,
+    onAdd: items => addExtractedTodos(m, items)
+  }));
   $('#d-del').addEventListener('click', async () => {
     const linked = S.todos.filter(t => t.meeting_id === m.id && !t.deleted_at);
     let v;
