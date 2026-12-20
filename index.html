@@ -712,6 +712,25 @@ button.cb,.cb{
 .ax-row .ax-m{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px}
 .ax-row .ax-m .input{min-height:46px;font-size:17px;padding:8px 10px}
 .ax-row .ax-src{font-size:13.5px;font-weight:600;color:var(--faint);overflow-wrap:anywhere}
+.oa-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 10px}
+.oa-bar .oa-open{min-height:44px;font-size:15.5px;padding:0 14px}
+.oa-bar .oa-open .n{font-size:13px;font-weight:800;background:var(--accent-soft);color:var(--accent);border-radius:7px;padding:1px 7px;margin-left:4px}
+.oa-bar .oa-hint{font-size:13.5px;font-weight:600;color:var(--faint);min-width:0;flex:1 1 160px}
+.oa-line:empty{display:none}
+.oa-chip{display:inline-block;font-size:13.5px;font-weight:800;color:var(--accent);background:var(--accent-soft);border-radius:7px;padding:2px 8px;overflow-wrap:anywhere}
+.oa-chip.raw{color:var(--sub);background:color-mix(in srgb, var(--faint) 14%, transparent)}
+.oa-list{display:flex;flex-direction:column;gap:6px;margin:4px 0 12px}
+.oa-row{display:flex;align-items:center;gap:8px;min-height:48px;padding:2px 4px 2px 12px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.oa-row .oa-a{font-weight:800;font-size:16px;overflow-wrap:anywhere;min-width:0}
+.oa-row .oa-arr{color:var(--faint);flex:0 0 auto}
+.oa-row .oa-n{flex:1;min-width:0;font-weight:700;font-size:16px;color:var(--sub);overflow-wrap:anywhere}
+.oa-row .oa-del{flex:0 0 44px;width:44px;min-height:44px;border:0;background:transparent;color:var(--red);font:inherit;font-size:18px;font-weight:800;cursor:pointer;border-radius:10px}
+.oa-empty{font-size:15px;font-weight:600;color:var(--faint);padding:12px 4px}
+.oa-add{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:6px;margin-bottom:6px}
+.oa-add .input{min-height:46px;font-size:16.5px;padding:8px 10px}
+.oa-add .btn{min-height:46px}
+@media (max-width:520px){ .oa-add{grid-template-columns:minmax(0,1fr)} }
+.mitem .ax-pend{background:var(--red-soft);color:var(--red);font-weight:800}
 .ax-row .ax-dup{display:inline-block;font-size:13px;font-weight:800;color:var(--amber);background:var(--amber-soft);border-radius:6px;padding:1px 6px;margin-right:6px}
 .t-owner{font-size:14px;font-weight:700;color:var(--sub)}
 .pv-item .pv-tx .pv-h{font-size:13.5px;font-weight:600;color:var(--faint);margin-left:4px}
@@ -2780,13 +2799,110 @@ function axParseDue(tok, base){
   if ((m = t.match(/(이번\s*주|금주|다음\s*주|차주)?\s*([월화수목금토일])요일/))) return axWeekday(base, m[2], m[1] ? (/다음|차주/.test(m[1]) ? 'next' : 'this') : '');
   return extractDue(t, base);
 }
-/* 담당자: '담당: 홍길동' · '담당자: 홍길동' · '@홍길동' · 끝의 '(홍길동)' */
-function axTakeOwner(s){
-  let owner = '', m;
-  if ((m = s.match(/[(（]?\s*담당(?:자)?\s*[:：]\s*([가-힣]{2,4})(?![가-힣])\s*[)）]?/))){ owner = m[1]; s = s.replace(m[0], ' '); }
-  else if ((m = s.match(/@\s?([가-힣]{2,4})(?![가-힣])/))){ owner = m[1]; s = s.replace(m[0], ' '); }
-  else if ((m = s.match(/[(（]\s*([가-힣]{2,4})\s*[)）]\s*[.,·]?\s*$/)) && !AX_NOT_OWNER.test(m[1])){ owner = m[1]; s = s.replace(m[0], ' '); }
-  return {owner: owner, rest: s};
+/* 담당자: '담당: 홍길동' · '담당자: 홍길동' · '@홍길동' · 끝의 '(홍길동)'
+   v6.1: 라틴·숫자·밑줄 핸들 2~10자도 인식('@kcs' · '담당: KCS'), 끝의 '(kcs)'는 별칭 사전에 있을 때만.
+   돌려주는 값: owner = 원문 이름(@ 없음), raw = 화면 표시용 원문('@kcs' · '김책임') */
+const AX_OWN_HAN = '[가-힣]{2,4}(?![가-힣])';
+const AX_OWN_LAT = '(?=[A-Za-z0-9_]*[A-Za-z])[A-Za-z0-9_]{2,10}(?![A-Za-z0-9_])';
+const AX_OWN_RE_TAG = new RegExp('[(（]?\\s*담당(?:자)?\\s*[:：]\\s*(' + AX_OWN_HAN + '|' + AX_OWN_LAT + ')\\s*[)）]?');
+const AX_OWN_RE_AT = new RegExp('(^|[^A-Za-z0-9._%+\\-])@\\s?(' + AX_OWN_HAN + '|' + AX_OWN_LAT + ')');
+function axTakeOwner(s, oaMap){
+  let owner = '', raw = '', m;
+  const okName = n => !AX_NOT_OWNER.test(n);
+  if ((m = s.match(AX_OWN_RE_TAG))){ owner = raw = m[1]; s = s.replace(m[0], ' '); }
+  else if ((m = s.match(AX_OWN_RE_AT))){ owner = m[2]; raw = '@' + m[2]; s = s.replace(m[0], m[1] + ' '); }
+  else if ((m = s.match(/[(（]\s*([가-힣]{2,4})\s*[)）]\s*[.,·]?\s*$/)) && okName(m[1])){ owner = raw = m[1]; s = s.replace(m[0], ' '); }
+  else if (oaMap && (m = s.match(/[(（]\s*@?([A-Za-z0-9_]{2,10})\s*[)）]\s*[.,·]?\s*$/)) && oaMap[oaKey(m[1])]){ owner = raw = m[1]; s = s.replace(m[0], ' '); }
+  return {owner: owner, raw: raw, rest: s};
+}
+/* ═══════════ 8-2. 담당자 별칭 사전 (v6.1 · 기기 meta 'ownerAliases' · 내보내기·외부 전송 없음) ═══════════
+   형식: {v: 1, map: {정규화키: {a: '원문 별칭', n: '표준 이름', at: ISO}}}
+   정규화키: 앞 '@' 제거 · 공백 제거 · 라틴 소문자 ('@KCS' = 'kcs') */
+function oaKey(s){ return String(s || '').trim().replace(/^[@＠]+/, '').replace(/\s+/g, '').toLowerCase(); }
+function oaMap(){
+  const v = S.meta && S.meta.ownerAliases;
+  const src = v && typeof v === 'object' && v.map && typeof v.map === 'object' ? v.map : {};
+  const out = {};
+  Object.keys(src).forEach(k => {
+    const e = src[k];
+    if (!e || typeof e.n !== 'string' || !e.n.trim()) return;
+    const kk = oaKey(k);
+    if (kk) out[kk] = {a: String(e.a || k), n: e.n.trim(), at: e.at || ''};
+  });
+  return out;
+}
+function oaResolve(name, map){
+  const e = (map || oaMap())[oaKey(name)];
+  return e ? e.n : '';
+}
+async function oaSaveMap(map){
+  const val = {v: 1, map: map};
+  await idbPut('meta', {key: 'ownerAliases', value: val});
+  S.meta.ownerAliases = val;
+}
+/* 원문 → 표준 이름 저장(같은 키면 덮어씀). 돌려주는 값: 'new' | 'update' | 'same' | '' */
+async function oaLearn(raw, name){
+  const k = oaKey(raw), n = String(name || '').trim();
+  if (!k || !n || k === oaKey(n)) return '';
+  const map = oaMap();
+  const prev = map[k];
+  if (prev && prev.n === n) return 'same';
+  map[k] = {a: String(raw).trim(), n: n, at: nowISO()};
+  await oaSaveMap(map);
+  return prev ? 'update' : 'new';
+}
+async function oaForget(raw){
+  const map = oaMap(), k = oaKey(raw);
+  if (!map[k]) return false;
+  delete map[k];
+  await oaSaveMap(map);
+  return true;
+}
+/* 별칭 관리 모달 · names: 표준 이름 후보 · onChange(): 바뀔 때마다 호출 */
+function openOwnerAliasModal(names, onChange){
+  const sh = openModal('<h3>담당자 별칭 관리</h3>' +
+    '<p class="desc">회의록에 적힌 별칭(@kcs · 김책임)을 표준 이름으로 바꿔 담당에 넣어요 · 이 기기에만 저장 · 백업 파일에도 안 들어가요</p>' +
+    '<div class="oa-list" id="oa-list"></div>' +
+    '<div class="oa-add">' +
+    '<input class="input" id="oa-a" placeholder="별칭 (예: @kcs · 김책임)" autocomplete="off" aria-label="별칭">' +
+    '<input class="input" id="oa-n" list="oa-names" placeholder="표준 이름 (입력 또는 선택)" autocomplete="off" aria-label="표준 이름">' +
+    '<datalist id="oa-names"></datalist>' +
+    '<button class="btn accent" type="button" id="oa-save">추가</button>' +
+    '</div>' +
+    '<div class="row"><button class="btn" type="button" id="oa-close">닫기</button></div>');
+  const el = sh.el;
+  const paint = () => {
+    const map = oaMap();
+    const keys = Object.keys(map).sort((a, b) => map[a].n.localeCompare(map[b].n, 'ko') || a.localeCompare(b));
+    $('#oa-list', el).innerHTML = keys.length ? keys.map(k =>
+      '<div class="oa-row"><span class="oa-a">' + esc(map[k].a) + '</span><span class="oa-arr">→</span><span class="oa-n">' + esc(map[k].n) + '</span>' +
+      '<button class="oa-del" type="button" data-oad="' + esc(k) + '" aria-label="' + esc(map[k].a) + ' 별칭 삭제">✕</button></div>').join('')
+      : '<div class="oa-empty">아직 별칭이 없어요 · 시트에서 담당을 바꾸면 자동으로 배워요</div>';
+    const ns = uniq(names.concat(keys.map(k => map[k].n))).filter(Boolean).sort((a, b) => a.localeCompare(b, 'ko'));
+    $('#oa-names', el).innerHTML = ns.map(n => '<option value="' + esc(n) + '"></option>').join('');
+  };
+  paint();
+  $('#oa-list', el).addEventListener('click', async e => {
+    const b = e.target.closest('[data-oad]');
+    if (!b) return;
+    const map = oaMap(), e0 = map[b.dataset.oad];
+    if (!e0) return;
+    await oaForget(b.dataset.oad);
+    paint(); if (onChange) onChange();
+    toast('별칭 삭제: ' + e0.a + ' → ' + e0.n);
+  });
+  $('#oa-save', el).addEventListener('click', async () => {
+    const a = $('#oa-a', el).value.trim(), n = $('#oa-n', el).value.trim();
+    if (!oaKey(a) || !n){ toast('별칭과 표준 이름을 모두 적어 주세요'); return; }
+    if (n.length > 20 || a.length > 21){ toast('20자 이내로 적어 주세요'); return; }
+    if (oaKey(a) === oaKey(n)){ toast('별칭과 표준 이름이 같아요'); return; }
+    const r = await oaLearn(a, n);
+    $('#oa-a', el).value = ''; $('#oa-n', el).value = '';
+    paint(); if (onChange) onChange();
+    toast(r === 'update' ? '별칭 변경: ' + a + ' → ' + n : (r === 'same' ? '이미 있는 별칭이에요' : '별칭 추가: ' + a + ' → ' + n));
+  });
+  $('#oa-close', el).addEventListener('click', sh.close);
+  return sh;
 }
 function axCleanTitle(s){
   return String(s || '')
@@ -2801,6 +2917,7 @@ function extractActions(body, base){
   const B = base || todayStr();
   const lines = String(body || '').replace(/\r/g, '').replace(/ /g, ' ').split('\n');
   const out = [], seen = new Set();
+  const OA = oaMap();
   let inSec = false, skipped = 0;
   lines.forEach(raw => {
     const line = raw.trim();
@@ -2821,7 +2938,7 @@ function extractActions(body, base){
     /* '- [ ] TODO: …' 처럼 겹친 마커 한 번 더 떼기 */
     if ((mm = item.match(AX_MARK))) item = mm[1];
     const d = axTakeDue(item, B);
-    const o = axTakeOwner(d.rest);
+    const o = axTakeOwner(d.rest, OA);
     let due = d.due;
     let rest = o.rest;
     if (!due){ const d2 = axTakeDue(rest, B); due = d2.due; rest = d2.rest; }
@@ -2830,10 +2947,31 @@ function extractActions(body, base){
     const k = normTodo(text);
     if (seen.has(k)) return;
     seen.add(k);
-    out.push({text: text, owner: o.owner, due: due, src: line});
+    /* v6.1: 별칭 사전에 있으면 표준 이름으로 (ownerRaw = 원문 표시) */
+    const std = o.owner ? oaResolve(o.owner, OA) : '';
+    out.push({text: text, owner: std || o.owner, ownerRaw: o.raw, aliased: !!std, due: due, src: line});
   });
   out.skippedDone = skipped;
   return out;
+}
+/* v6.1 회의 DB 배지: 추출 후보 중 그 회의에 연결된 할 일로 아직 안 올린 건수 (시트와 같은 normTodo·src_hash 규칙)
+   추출 결과(제목 키)만 본문·날짜별로 캐시 → 목록 재그리기는 Set 비교만 */
+const AX_PEND_CACHE = new Map();
+function axPendingCount(m, linked){
+  const body = String(m.body || '');
+  if (!body.trim()) return 0;
+  const ck = (m.date || '') + '\u0001' + body;
+  let keys = AX_PEND_CACHE.get(ck);
+  if (!keys){
+    keys = extractActions(body, m.date || todayStr()).map(c => normTodo(c.text));
+    if (AX_PEND_CACHE.size > 400) AX_PEND_CACHE.clear();
+    AX_PEND_CACHE.set(ck, keys);
+  }
+  if (!keys.length) return 0;
+  const rel = linked || S.todos.filter(t => t.meeting_id === m.id && !t.deleted_at);
+  const exKeys = new Set(rel.map(t => normTodo(t.text)));
+  const exHash = new Set(rel.map(t => t.src_hash).filter(Boolean));
+  return keys.filter(k => !exKeys.has(k) && !exHash.has(hashStr(k))).length;
 }
 function ownerFromNote(note){ const m = String(note || '').match(/담당\s*[:：]\s*([^\s·,]+)/); return m ? m[1] : ''; }
 /* 후보 시트 · ctx = {body, date, existing:[{text}], sample, onAdd(items)} */
@@ -2844,12 +2982,21 @@ function openActionSheet(ctx){
   const exKeys = new Set((ctx.existing || []).map(t => normTodo(t.text)));
   const exHash = new Set((ctx.existing || []).map(t => t.src_hash).filter(Boolean));
   cands.forEach(c => { c.dup = exKeys.has(normTodo(c.text)) || exHash.has(hashStr(normTodo(c.text))); });
-  const names = uniq([].concat(cands.map(c => c.owner), S.todos.filter(t => !t.deleted_at).map(t => ownerFromNote(t.note))).filter(Boolean));
+  /* 담당 후보 = 별칭 사전 표준 이름 + 후보 담당 + 기존 할 일 담당 (v6.1) */
+  const oaStd = () => { const mp = oaMap(); return Object.keys(mp).map(k => mp[k].n); };
+  const names = uniq([].concat(oaStd(), cands.map(c => c.owner), S.todos.filter(t => !t.deleted_at).map(t => ownerFromNote(t.note))).filter(Boolean))
+    .sort((a, b) => a.localeCompare(b, 'ko'));
   const newN = cands.filter(c => !c.dup).length;
-  const ownerSel = (i, cur) => '<select class="input" data-axo="' + i + '" aria-label="담당">' +
-    '<option value="">담당 없음</option>' + names.map(n => '<option value="' + esc(n) + '"' + (n === cur ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select>';
+  const ownerOpts = cur => '<option value="">담당 없음</option>' + names.map(n => '<option value="' + esc(n) + '"' + (n === cur ? ' selected' : '') + '>' + esc(n) + '</option>').join('') +
+    '<option value="__oa_new">＋ 이름 직접 입력…</option>';
+  const ownerSel = (i, cur) => '<select class="input" data-axo="' + i + '" aria-label="담당">' + ownerOpts(cur) + '</select>';
+  const oaLine = c => !c.ownerRaw ? '' : (c.aliased
+    ? '<span class="oa-chip" title="별칭 사전 적용">' + esc(c.ownerRaw) + ' → ' + esc(c.owner) + '</span>'
+    : '<span class="oa-chip raw">원문 담당 ' + esc(c.ownerRaw) + '</span>');
   let html = '<h3>액션 아이템 추출</h3>' +
-    '<p class="desc">회의 날짜 ' + fmtShort(ctx.date) + ' 기준으로 ‘내일·월요일’ 같은 기한을 계산했어요 · 기기 안에서만 처리</p>';
+    '<p class="desc">회의 날짜 ' + fmtShort(ctx.date) + ' 기준으로 ‘내일·월요일’ 같은 기한을 계산했어요 · 기기 안에서만 처리</p>' +
+    '<div class="oa-bar"><button class="btn ghost oa-open" type="button" data-ax="oa">별칭 관리<span class="n" id="oa-cnt">' + Object.keys(oaMap()).length + '</span></button>' +
+    '<span class="oa-hint">담당을 바꾸면 원문 → 이름을 이 기기에 기억해요</span></div>';
   if (!cands.length){
     html += '<div class="tempty" style="font-size:17px">추출한 액션 아이템이 없어요</div>' +
       '<p class="desc" style="margin-top:6px">‘- [ ] 할 일’, ‘TODO: …’, ‘할 일’ 소제목 아래 ‘- 항목’처럼 적으면 잡혀요' + (cands.skippedDone ? ' · 완료 체크 ' + cands.skippedDone + '건 제외' : '') + '</p>' +
@@ -2866,6 +3013,7 @@ function openActionSheet(ctx){
         '<input class="input ax-t" data-axt="' + i + '" value="' + esc(c.text) + '" autocomplete="off" aria-label="할 일 제목">' +
         '<div class="ax-m">' + ownerSel(i, c.owner) +
         '<input class="input" type="date" data-axd="' + i + '" value="' + esc(c.due) + '" aria-label="기한"></div>' +
+        '<div class="oa-line" data-oal="' + i + '">' + oaLine(c) + '</div>' +
         '<div class="ax-src">' + (c.dup ? '<span class="ax-dup">이미 등록됨</span>' : '') + esc(c.src) + '</div>' +
         '</div></div>').join('') + '</div>' +
       '<div class="row"><button class="btn" type="button" data-ax="close">닫기</button>' +
@@ -2873,6 +3021,59 @@ function openActionSheet(ctx){
   }
   const sh = openModal(html);
   $$('[data-ax="close"]', sh.el).forEach(b => b.addEventListener('click', sh.close));
+  /* ── v6.1 담당자 별칭: 사전 재적용 · 학습 · 관리 ── */
+  const setSel = (sel, v) => {
+    if (v && !names.includes(v)){ names.push(v); names.sort((a, b) => a.localeCompare(b, 'ko')); }
+    $$('[data-axo]', sh.el).forEach(x => { const keep = x === sel ? v : x.value; x.innerHTML = ownerOpts(keep); x.value = keep; x.dataset.prev = keep; });
+  };
+  const reapply = () => {
+    const mp = oaMap();
+    cands.forEach((c, i) => {
+      if (!c.ownerRaw) return;
+      const sel = $('[data-axo="' + i + '"]', sh.el);
+      if (!sel) return;
+      const std = oaResolve(c.ownerRaw, mp);
+      c.aliased = !!std;
+      c.owner = std || c.ownerRaw.replace(/^@/, '');
+      setSel(sel, c.owner);
+      const ln = $('[data-oal="' + i + '"]', sh.el); if (ln) ln.innerHTML = oaLine(c);
+    });
+    const cnt = $('#oa-cnt', sh.el); if (cnt) cnt.textContent = Object.keys(mp).length;
+  };
+  const learn = async (i, v) => {
+    const c = cands[i];
+    if (!c || !c.ownerRaw || !v) return;
+    const raw = c.ownerRaw;
+    if (oaKey(raw) === oaKey(v)){
+      if (await oaForget(raw)){ reapply(); toast('별칭 해제: ' + raw + ' 원문 그대로'); }
+      return;
+    }
+    const r = await oaLearn(raw, v);
+    if (!r || r === 'same') return;
+    reapply();
+    toast('별칭 ' + (r === 'update' ? '변경' : '저장') + ': ' + raw + ' → ' + v + ' · 다음 추출부터 자동');
+  };
+  $$('[data-axo]', sh.el).forEach(sel => {
+    sel.dataset.prev = sel.value;
+    sel.addEventListener('change', () => {
+      const i = +sel.dataset.axo;
+      if (sel.value === '__oa_new'){
+        sel.value = sel.dataset.prev || '';
+        const mm = openModal('<h3>담당 이름 입력</h3><input class="input" id="oa-new-n" placeholder="예: 김철수" autocomplete="off" maxlength="20" aria-label="담당 이름">' +
+          '<div class="acts"><button class="btn accent" type="button" id="oa-new-ok">확인</button><button class="btn ghost" type="button" id="oa-new-x">취소</button></div>', {center: true});
+        const inp = $('#oa-new-n', mm.el); setTimeout(() => inp.focus(), 50);
+        const ok = () => { const v = inp.value.trim(); if (!v){ toast('이름을 적어 주세요'); return; } mm.close(); setSel(sel, v); learn(i, v).catch(err => console.error(err)); };
+        $('#oa-new-ok', mm.el).addEventListener('click', ok);
+        inp.addEventListener('keydown', e => { if (e.key === 'Enter') ok(); });
+        $('#oa-new-x', mm.el).addEventListener('click', mm.close);
+        return;
+      }
+      sel.dataset.prev = sel.value;
+      learn(i, sel.value).catch(err => { console.error(err); toast('별칭 저장에 실패했어요'); });
+    });
+  });
+  const oaBtn = $('[data-ax="oa"]', sh.el);
+  if (oaBtn) oaBtn.addEventListener('click', () => openOwnerAliasModal(names.slice(), reapply));
   const addBtn = $('[data-ax="add"]', sh.el);
   if (!addBtn) return sh;
   const paintCount = () => {
@@ -2889,7 +3090,8 @@ function openActionSheet(ctx){
       const i = +x.dataset.axc;
       const text = ($('[data-axt="' + i + '"]', sh.el).value || '').trim();
       if (!text) return;
-      picked.push({text: text, owner: $('[data-axo="' + i + '"]', sh.el).value || '', due: $('[data-axd="' + i + '"]', sh.el).value || ''});
+      const ov = $('[data-axo="' + i + '"]', sh.el).value || '';
+      picked.push({text: text, owner: ov === '__oa_new' ? '' : ov, due: $('[data-axd="' + i + '"]', sh.el).value || ''});
     });
     if (!picked.length){ toast('추가할 항목을 골라 주세요'); return; }
     addBtn.disabled = true;
@@ -3439,6 +3641,7 @@ function paintDbResults(){
   }
   box.innerHTML = list.map(m => {
     const rel = S.todos.filter(t => t.meeting_id === m.id && !t.deleted_at).sort((a, b) => a.done - b.done);
+    const pend = axPendingCount(m, rel);
     const t0 = rel[0];
     const todoLine = t0 ? '<div class="todo"><span class="c' + (t0.done ? ' done' : '') + '">' + (t0.done ? '✓' : '') + '</span>' +
       esc(t0.text) + (t0.due ? ' · ' + fmtShort(t0.due) : '') +
@@ -3448,6 +3651,7 @@ function paintDbResults(){
       '<span class="top"><span class="date">' + fmtShort(m.date) + '</span>' +
       (m.tags || []).slice(0, 4).map(t => '<span class="tag">' + esc(t) + '</span>').join('') +
       (m.sample ? '<span class="tag cand">샘플</span>' : '') +
+      (pend ? '<span class="tag ax-pend" title="회의록에서 뽑은 액션 중 할 일로 안 올린 건수">액션 ' + pend + ' 미등록</span>' : '') +
       '</span>' +
       '<h3>' + esc(m.title) + '</h3>' +
       '<p>' + esc(mdStripInline(mdPlain(m.body)).replace(/\n/g, ' ') || '내용 없음') + '</p>' +
