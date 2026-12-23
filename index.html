@@ -698,6 +698,14 @@ button.cb,.cb{
 .pv-item .pv-tx b{display:block;font-size:14px;font-weight:800;color:var(--sub)}
 .pv-item .pv-tx span{display:block;font-size:15.5px;font-weight:700;color:var(--ink);white-space:pre-line;overflow-wrap:anywhere;margin-top:1px}
 /* v6 액션 아이템 추출 */
+.cp-list{display:flex;flex-direction:column;gap:8px}
+.cp-opt{display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:100%;min-height:58px;padding:10px 14px;border-radius:13px;border:1.5px solid var(--line);background:var(--surface);font:inherit;text-align:left;color:var(--ink);cursor:pointer;touch-action:manipulation}
+.cp-opt:active{transform:scale(.99)}
+.cp-opt:focus-visible{outline:2.5px solid var(--accent);outline-offset:2px}
+.cp-opt b{font-size:17px;font-weight:800;color:var(--accent)}
+.cp-opt span{font-size:14px;font-weight:600;color:var(--sub);line-height:1.4;overflow-wrap:anywhere}
+.titlebar .act.cpact{min-height:46px}
+.modebtn.cpbtn{flex:0 0 auto;padding:0 14px}
 .axbtn{width:100%;margin-top:10px;min-height:46px;font-size:16px}
 .ax-sum{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
 .ax-sum span{font-size:14px;font-weight:800;border-radius:8px;padding:3px 8px;background:var(--accent-soft);color:var(--accent)}
@@ -946,6 +954,216 @@ function mdToHtml(src, opts){
     i++;
   }
   return out.join('');
+}
+
+/* ═══════════ 0-2. 원터치 복사 3종 (v6.3 · 기기 내부 Clipboard API만 · 외부 전송 0) ═══════════
+   서식 복사 = text/html + text/plain 동시 · 깔끔 텍스트 = 2칸 단위 들여쓰기 평문 · MD 원문 = 본문 그대로 */
+/* 본문 → 블록 배열. 목록은 들여쓰기 폭으로 단계(depth)를 잡는다(mdToHtml과 같은 mdLine 규칙) */
+function cpBlocks(src){
+  const recs = String(src == null ? '' : src).replace(/\r\n?/g, '\n').split('\n').map(mdLine);
+  const out = [];
+  let stack = [];
+  recs.forEach(r => {
+    if (r.t === 'ol' || r.t === 'ul'){
+      while (stack.length && stack[stack.length - 1] > r.lv) stack.pop();
+      if (!stack.length || stack[stack.length - 1] < r.lv) stack.push(r.lv);
+      out.push(Object.assign({}, r, {depth: stack.length - 1}));
+      return;
+    }
+    if (r.t !== 'blank') stack = [];
+    out.push(r);
+  });
+  return out;
+}
+function cpLabel(b){
+  if (b.check != null) return b.check ? '☑' : '☐';
+  if (b.t === 'ol') return b.lab + '.';
+  return '-';
+}
+/* 깔끔 텍스트: '1.' / '  a.' / '    -' (2칸 단위) · **·==·` 제거 · 소제목은 '■ ' · 인용은 '│ ' · 빈 줄 2개 이상은 1개로 */
+function cpPlain(src){
+  const lines = [];
+  cpBlocks(src).forEach(b => {
+    if (b.t === 'blank'){ if (lines.length && lines[lines.length - 1] !== '') lines.push(''); return; }
+    const tx = mdStripInline(b.text).replace(/\s+$/, '');
+    if (b.t === 'h'){
+      if (lines.length && lines[lines.length - 1] !== '') lines.push('');
+      lines.push('■ ' + tx); return;
+    }
+    if (b.t === 'bq'){ lines.push('│ ' + tx); return; }
+    if (b.t === 'ol' || b.t === 'ul'){ lines.push('  '.repeat(b.depth) + cpLabel(b) + ' ' + tx); return; }
+    lines.push(tx.replace(/^[ \t]+/, ''));
+  });
+  while (lines.length && lines[lines.length - 1] === '') lines.pop();
+  return lines.join('\n');
+}
+/* 서식 복사용 인라인: 클래스 대신 인라인 스타일(워드·아웃룩·팀즈·노션·삼성노트가 읽는 꼴) */
+function cpInline(escaped){
+  const codes = [];
+  let t = String(escaped).replace(/`([^`\n]+)`/g, (m, c) => { codes.push(c); return '\u0001' + (codes.length - 1) + '\u0001'; });
+  t = t.replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>');
+  t = t.replace(/==([^=\n]+)==/g, '<span style="background-color:#fff176">$1</span>');
+  t = t.replace(/\u0001(\d+)\u0001/g, (m, i) => '<code style="font-family:Consolas,monospace">' + (codes[+i] || '') + '</code>');
+  return t;
+}
+/* 목록 종류: 숫자 → <ol>, a. → <ol type="a">, A. → <ol type="A">, 1-1. · 체크박스 → 표식을 글자로 쓴 <ul>, - → <ul> */
+function cpListKind(b){
+  if (b.check != null) return {key: 'chk', open: '<ul style="list-style-type:none;margin:0;padding-left:1.4em">', tag: 'ul', lab: true};
+  if (b.t === 'ul') return {key: 'ul', open: '<ul style="margin:0;padding-left:1.6em">', tag: 'ul'};
+  const lab = String(b.lab || '');
+  if (/^\d+$/.test(lab)) return {key: 'ol1', open: '<ol type="1" start="' + (+lab) + '" style="margin:0;padding-left:1.8em">', tag: 'ol', val: +lab};
+  if (/^[a-z]$/.test(lab)) return {key: 'ola', open: '<ol type="a" start="' + (lab.charCodeAt(0) - 96) + '" style="margin:0;padding-left:1.8em">', tag: 'ol', val: lab.charCodeAt(0) - 96};
+  if (/^[A-Z]$/.test(lab)) return {key: 'olA', open: '<ol type="A" start="' + (lab.charCodeAt(0) - 64) + '" style="margin:0;padding-left:1.8em">', tag: 'ol', val: lab.charCodeAt(0) - 64};
+  return {key: 'sub', open: '<ul style="list-style-type:none;margin:0;padding-left:1.4em">', tag: 'ul', lab: true};
+}
+function cpListHtml(items){
+  let html = '';
+  const open = [];
+  items.forEach(it => {
+    const k = cpListKind(it);
+    while (open.length && open[open.length - 1].depth > it.depth) html += '</li></' + open.pop().tag + '>';
+    const top = open[open.length - 1];
+    if (top && top.depth === it.depth){
+      if (top.key === k.key) html += '</li>';
+      else { html += '</li></' + open.pop().tag + '>' + k.open; open.push({depth: it.depth, key: k.key, tag: k.tag}); }
+    } else { html += k.open; open.push({depth: it.depth, key: k.key, tag: k.tag}); }
+    const body = cpInline(esc(it.text));
+    html += '<li' + (k.val ? ' value="' + k.val + '"' : '') + ' style="margin:0">' +
+      (k.lab ? esc(cpLabel(it)) + ' ' : '') +
+      (it.check ? '<span style="text-decoration:line-through;color:#777">' + body + '</span>' : body);
+  });
+  while (open.length) html += '</li></' + open.pop().tag + '>';
+  return html;
+}
+function cpHtml(src){
+  const bl = cpBlocks(src);
+  const out = [];
+  let i = 0;
+  while (i < bl.length){
+    const b = bl[i];
+    if (b.t === 'blank'){ i++; continue; }
+    if (b.t === 'h'){
+      out.push(b.lv <= 3
+        ? '<h3 style="font-size:14pt;font-weight:bold;margin:12px 0 4px">' + cpInline(esc(b.text)) + '</h3>'
+        : '<h4 style="font-size:12pt;font-weight:bold;margin:10px 0 3px">' + cpInline(esc(b.text)) + '</h4>');
+      i++; continue;
+    }
+    if (b.t === 'bq'){
+      let j = i, inner = '';
+      while (j < bl.length && bl[j].t === 'bq'){ if (bl[j].text.trim()) inner += '<p style="margin:0">' + cpInline(esc(bl[j].text)) + '</p>'; j++; }
+      if (inner) out.push('<blockquote style="margin:4px 0;padding-left:10px;border-left:3px solid #bbb;color:#555">' + inner + '</blockquote>');
+      i = j; continue;
+    }
+    if (b.t === 'ol' || b.t === 'ul'){
+      let j = i;
+      const items = [];
+      while (j < bl.length){
+        if (bl[j].t === 'ol' || bl[j].t === 'ul'){ items.push(bl[j]); j++; continue; }
+        if (bl[j].t === 'blank'){
+          let k = j; while (k < bl.length && bl[k].t === 'blank') k++;
+          if (k < bl.length && (bl[k].t === 'ol' || bl[k].t === 'ul')){ j = k; continue; }
+        }
+        break;
+      }
+      out.push(cpListHtml(items));
+      i = j; continue;
+    }
+    out.push('<p style="margin:0 0 4px">' + cpInline(esc(b.text)) + '</p>');
+    i++;
+  }
+  return '<div style="font-family:\'Malgun Gothic\',\'맑은 고딕\',sans-serif;font-size:11pt;line-height:1.5">' + out.join('') + '</div>';
+}
+/* execCommand('copy') 폴백: copy 이벤트에 직접 실어 보낸다(선택 영역 불필요). 실패하면 임시 DOM 선택 */
+function cpExec(html, plain){
+  let ok = false;
+  const onCopy = e => {
+    try {
+      if (html) e.clipboardData.setData('text/html', html);
+      e.clipboardData.setData('text/plain', plain);
+      e.preventDefault(); ok = true;
+    } catch (x) { ok = false; }
+  };
+  document.addEventListener('copy', onCopy, true);
+  let ran = false;
+  try { ran = document.execCommand('copy'); } catch (x) { ran = false; }
+  document.removeEventListener('copy', onCopy, true);
+  if (ran && ok) return true;
+  /* 임시 DOM: html이면 contenteditable 영역, 아니면 textarea */
+  const prev = document.activeElement;
+  let node;
+  try {
+    if (html){
+      node = document.createElement('div');
+      node.contentEditable = 'true';
+      node.innerHTML = html;
+    } else {
+      node = document.createElement('textarea');
+      node.value = plain;
+      node.setAttribute('readonly', '');
+    }
+    node.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;white-space:pre-wrap';
+    document.body.appendChild(node);
+    if (html){
+      const r = document.createRange(); r.selectNodeContents(node);
+      const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    } else { node.select(); node.setSelectionRange(0, plain.length); }
+    ran = document.execCommand('copy');
+  } catch (x) { ran = false; }
+  if (node && node.parentNode) node.remove();
+  try { const sel = window.getSelection(); if (sel) sel.removeAllRanges(); } catch (x) {}
+  try { if (prev && prev.focus) prev.focus({preventScroll: true}); } catch (x) {}
+  return !!ran;
+}
+async function cpText(plain){
+  if (navigator.clipboard && navigator.clipboard.writeText){
+    try { await navigator.clipboard.writeText(plain); return true; } catch (e) {}
+  }
+  return cpExec('', plain);
+}
+/* kind: 'rich' | 'plain' | 'md' → 돌려주는 값: 'rich' | 'rich-exec' | 'plain-fallback' | 'plain' | 'md' | '' */
+async function copyMeetingBody(kind, src){
+  const md = String(src == null ? '' : src).replace(/\r\n?/g, '\n');
+  if (kind === 'md') return (await cpText(md)) ? 'md' : '';
+  const plain = cpPlain(md);
+  if (kind === 'plain') return (await cpText(plain)) ? 'plain' : '';
+  const html = cpHtml(md);
+  if (navigator.clipboard && navigator.clipboard.write && typeof window.ClipboardItem === 'function'){
+    try {
+      await navigator.clipboard.write([new ClipboardItem({
+        'text/html': new Blob([html], {type: 'text/html'}),
+        'text/plain': new Blob([plain], {type: 'text/plain'})
+      })]);
+      return 'rich';
+    } catch (e) {}
+  }
+  if (cpExec(html, plain)) return 'rich-exec';
+  return (await cpText(plain)) ? 'plain-fallback' : '';
+}
+/* 복사 시트 · getBody() = 지금 복사할 본문(편집 화면은 저장 전 textarea 값) */
+function openCopySheet(getBody){
+  const body = String(getBody() || '');
+  if (!body.trim()){ toast('복사할 본문이 없어요'); return null; }
+  /* 앞 토스트가 시트 아래쪽 버튼(MD 원문)을 가리지 않게 먼저 치운다 */
+  clearTimeout(toastTimer);
+  const th = $('#toast-host'); if (th) th.innerHTML = '';
+  const sh = openModal('<h3>본문 복사</h3>' +
+    '<p class="desc">계층(1. → a. → -)을 그대로 복사해요 · 기기 안 클립보드만 사용 · 외부 전송 없음</p>' +
+    '<div class="cp-list">' +
+    '<button class="cp-opt" type="button" data-cp="rich"><b>서식 복사</b><span>삼성노트·아웃룩·팀즈·워드·노션 — 굵게·형광·소제목·다단 목록 유지</span></button>' +
+    '<button class="cp-opt" type="button" data-cp="plain"><b>깔끔 텍스트 복사</b><span>카톡·메신저 — 2칸 들여쓰기·번호 유지, ** · == 표시 제거</span></button>' +
+    '<button class="cp-opt" type="button" data-cp="md"><b>MD 원문 복사</b><span>옵시디언·깃허브 — 마크다운 원문 그대로</span></button>' +
+    '</div>' +
+    '<div class="row"><button class="btn" type="button" id="cp-close">닫기</button></div>');
+  $$('[data-cp]', sh.el).forEach(b => b.addEventListener('click', async () => {
+    const kind = b.dataset.cp;
+    const r = await copyMeetingBody(kind, getBody());
+    sh.close();
+    if (!r) toast('복사하지 못했어요 · 본문을 길게 눌러 직접 복사해 주세요');
+    else if (r === 'plain-fallback') toast('이 브라우저는 서식 복사를 지원하지 않아 깔끔 텍스트로 복사했어요');
+    else toast({rich: '서식 복사 완료', 'rich-exec': '서식 복사 완료', plain: '깔끔 텍스트 복사 완료', md: 'MD 원문 복사 완료'}[r] + ' · 붙여넣기 하세요');
+  }));
+  $('#cp-close', sh.el).addEventListener('click', sh.close);
+  return sh;
 }
 
 /* ── 편집 보조: 툴바 · 스마트 Enter · Tab 들여쓰기 ── */
@@ -2304,6 +2522,7 @@ function openMeetingForm(editId){
     '<div class="modeseg" id="md-mode" role="group" aria-label="회의록 편집·보기 전환">' +
     '<button class="modebtn on" type="button" data-mdmode="edit" aria-pressed="true">편집</button>' +
     '<button class="modebtn" type="button" data-mdmode="view" aria-pressed="false">보기</button>' +
+    '<button class="modebtn cpbtn" type="button" id="f-copy" aria-haspopup="dialog" title="지금 입력한 본문 복사 (저장 전 내용)">복사</button>' +
     '</div>' +
     '<div class="mdbar" id="md-bar" role="toolbar" aria-label="마크다운 입력 도구">' +
     '<div class="mdtbs">' +
@@ -2517,6 +2736,8 @@ function openMeetingForm(editId){
     if (MD_EDIT.commit) MD_EDIT.commit();
     setMdMode(mode, {focus: mode === 'edit'});
   }));
+  /* v6.3: 저장 전 지금 textarea 값을 그대로 복사 */
+  $('#f-copy').addEventListener('click', () => openCopySheet(() => { const ta = $('#f-body'); return ta ? ta.value : F.body; }));
 
   /* 이벤트 */
   $('#f-title').addEventListener('input', e => {
@@ -2754,9 +2975,20 @@ function extractDue(text, base){
 }
 /* ═══════════ 8-1. 액션 아이템 1초 추출 (v6 · 100% 기기 내 정규식) ═══════════ */
 const AX_NOT_OWNER = /^(완료|진행|진행중|예정|검토|보류|긴급|필수|선택|확인|공유|참고|미정|협의|재발|임시|가명|담당자|기한|마감|오늘|내일|모레)$/;
-const AX_HEAD = /^(?:#{1,6}\s*)?(?:\*\*)?\s*(?:후속\s*할\s*일|할\s*일|할일|액션\s*아이템|액션아이템|Action\s*Items?|To-?do\s*(?:list)?|TODO)\s*(?:\*\*)?\s*[:：]?\s*(?:\(\s*\d+\s*건?\s*\))?\s*$/i;
-const AX_MARK = /^(?:TODO|To-?do|할\s*일|ACTION|액션\s*아이템|액션아이템|액션|후속\s*할\s*일|후속)\s*(?:\*\*)?\s*[:：]\s*(.+)$/i;
-const AX_BULLET = /^(?:[-*+•·]|\d+(?:\.\d+)*[.)])\s+(.*)$/;
+/* v6.3: 헤딩 A/I · AI · 후속 조치 · 조치 사항 · 대책 및 일정 · Follow-up 추가 / 마커 A/I: · AI: · Follow-up: 추가 / 불릿 a. b. (A. B.) 추가 */
+const AX_HEAD = /^(?:#{1,6}\s*)?(?:\*\*)?\s*(?:후속\s*할\s*일|할\s*일|할일|액션\s*아이템|액션아이템|Action\s*Items?|To-?do\s*(?:list)?|TODO|A\s*\/\s*I|AI|후속\s*조치|조치\s*사항|대책\s*및\s*일정|Follow-?\s?ups?)\s*(?:\*\*)?\s*[:：]?\s*(?:\(\s*\d+\s*건?\s*\))?\s*$/i;
+const AX_MARK = /^(?:TODO|To-?do|할\s*일|ACTION|액션\s*아이템|액션아이템|액션|후속\s*할\s*일|후속|A\s*\/\s*I|AI|Follow-?\s?up)\s*(?:\*\*)?\s*[:：]\s*(.+)$/i;
+const AX_BULLET = /^(?:[-*+•·]|\d+(?:\.\d+)*[.)]|[a-zA-Z][.)])\s+(.*)$/;
+/* v6.3: 한국어 지시·행동 어미 — 절 끝(줄 끝 · 콜론 · 쉼표 · 괄호 · 화살표 앞)에 올 때만.
+   '검토할 것으로 보인다' · '해야 할 것 같다' · '해야 한다는 의견' · 'Checklist' 는 뒤 글자 때문에 안 걸린다 */
+const AX_DIRECTIVE = /(?:할\s*것|해야\s*(?:한다|함|합니다|된다|됨)|해라|\bCheck(?:\s*할\s*것)?)(?=\s*(?:$|[:：,.;!?)）\]]|->|→|=>|-&gt;))/i;
+/* v6.3: 팀 표기 — '팀A' · '팀1' · '품질팀' · '생산1팀' · 'QA파트' · '개발그룹' 같은 꼴만 ('[공지]' · '(검토)' 제외) */
+const AX_TEAM = '(?:팀[A-Za-z0-9]{1,3}|[가-힣A-Za-z0-9]{1,8}(?:팀|파트|그룹|센터|TF|T\\/F)(?:[A-Za-z0-9]{1,3})?)(?![가-힣A-Za-z0-9])';
+const AX_TITLE = '(?:님|책임|선임|수석|과장|대리|부장|차장|팀장|파트장|그룹장|매니저|프로|연구원|주임|사원)';
+const AX_OWN_RE_BRK = new RegExp('^\\s*[\\[［]\\s*(' + AX_TEAM + ')\\s*[\\]］]\\s*');
+const AX_OWN_RE_W = /[(（]\s*[wW]\s*(?:[\/:.]\s*|\s+)@?([가-힣A-Za-z0-9_]{2,10})\s*[)）]/;
+const AX_ARROW = '(?:->|→|=>|-&gt;)';
+const AX_OWN_RE_ARR = new RegExp('\\s*' + AX_ARROW + '\\s*(@?(?:' + AX_TEAM + '|[가-힣]{1,4}\\s?' + AX_TITLE + '|[가-힣A-Za-z0-9_]{2,10}))\\s*[.,·]?\\s*$');
 const AX_DONE = /^(?:\[\s*[xX✓✔]\s*\]|[☑✔✅☒])\s*/;
 const AX_OPEN = /^(?:\[\s?\]|[□☐])\s*(.*)$/;
 /* 요일 → base 기준 날짜. same: 같은 요일이면 0(이번 주) / 7(다음 주) */
@@ -2784,6 +3016,8 @@ function axTakeDue(s, base){
   else if ((m = s.match(/(?:기한|마감)\s*[:：]\s*((?:\d{4}-\d{1,2}-\d{1,2})|(?:\d{1,2}\s*[\/.]\s*\d{1,2})|(?:\d{1,2}\s*월\s*\d{1,2}\s*일)|(?:이번\s*주|다음\s*주|차주|금주)?\s*[월화수목금토일]요일|오늘|금일|내일|모레|D-\d+)\s*(?:까지)?/i))){ due = axParseDue(m[1], base); cut(m[0]); }
   else if ((m = s.match(/~?\s*(\d{4})-(\d{1,2})-(\d{1,2})\s*(?:까지)?/))){ due = resolveDateParts(m[1], m[2], m[3], base); cut(m[0]); }
   else if ((m = s.match(/~\s*(\d{1,2})\s*[\/.]\s*(\d{1,2})\s*(?:까지)?/)) || (m = s.match(/(\d{1,2})\s*[\/.]\s*(\d{1,2})\s*까지/))){ due = resolveDateParts(null, m[1], m[2], base); cut(m[0]); }
+  /* v6.3: ': 12/31' · ': 12.31' (앞 ~ · 뒤 까지 없어도). 점 표기는 일 두 자리만(': 3.5' 같은 수치 오인 방지) */
+  else if ((m = s.match(/\s*[:：]\s*(1[0-2]|0?[1-9])\s*(?:\/\s*(3[01]|[12]\d|0?[1-9])|\.\s*(3[01]|[12]\d|0[1-9]))(?![\d.\/%])\s*(?:까지)?(?=\s*(?:$|[,)·）]))/))){ due = resolveDateParts(null, m[1], m[2] || m[3], base); cut(m[0]); }
   else if ((m = s.match(/~?\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일\s*(?:까지)?/))){ due = resolveDateParts(null, m[1], m[2], base); cut(m[0]); }
   else if ((m = s.match(/(오늘|금일|내일|모레)\s*(?:까지|중)/))){ due = addDaysStr(base, {오늘: 0, 금일: 0, 내일: 1, 모레: 2}[m[1]]); cut(m[0]); }
   else if ((m = s.match(/(이번\s*주|금주|다음\s*주|차주)?\s*([월화수목금토일])요일\s*(?:까지|중)?/))){
@@ -2808,11 +3042,40 @@ const AX_OWN_HAN = '[가-힣]{2,4}(?![가-힣])';
 const AX_OWN_LAT = '(?=[A-Za-z0-9_]*[A-Za-z])[A-Za-z0-9_]{2,10}(?![A-Za-z0-9_])';
 const AX_OWN_RE_TAG = new RegExp('[(（]?\\s*담당(?:자)?\\s*[:：]\\s*(' + AX_OWN_HAN + '|' + AX_OWN_LAT + ')\\s*[)）]?');
 const AX_OWN_RE_AT = new RegExp('(^|[^A-Za-z0-9._%+\\-])@\\s?(' + AX_OWN_HAN + '|' + AX_OWN_LAT + ')');
+/* v6.3: '(w X)' 담당 허용 — 제외 목록(검토·완료…)·순수 숫자·'1차' 꼴은 아님 */
+function axOwnerOk(n, oa){
+  const t = String(n || '').replace(/^@/, '');
+  if (!t || AX_NOT_OWNER.test(t) || /^\d+(?:차|회|건|번)?$/.test(t)) return false;
+  return true;
+}
+/* v6.3: 화살표 뒤 담당 — 팀 표기 · 이름+직함 · @핸들 · 별칭 사전 키만. '-> 대책 수립' · '-> 교체 해야한다' 같은 동사구는 아님 */
+function axArrowOwner(s, oa){
+  const m = s.match(AX_OWN_RE_ARR);
+  if (!m) return null;
+  const tok = m[1], bare = tok.replace(/^@/, '');
+  const ok = new RegExp('^' + AX_TEAM + '$').test(bare) ||
+    new RegExp('^[가-힣]{1,4}\\s?' + AX_TITLE + '$').test(bare) ||
+    (tok.charAt(0) === '@' && axOwnerOk(bare)) ||
+    !!(oa && oa[oaKey(bare)]);
+  if (!ok || AX_NOT_OWNER.test(bare)) return null;
+  return {owner: bare, raw: tok, rest: s.slice(0, m.index) + ' '};
+}
+/* v6.3: 담당 표기(줄 앞 [팀] · (w 팀) · 끝 -> 팀)가 붙은 줄은 실행 항목으로 본다 */
+function axHasOwnerMark(s, oa){
+  return AX_OWN_RE_BRK.test(s) || (function(){ const m = s.match(AX_OWN_RE_W); return !!(m && axOwnerOk(m[1], oa)); })() || !!axArrowOwner(s, oa);
+}
 function axTakeOwner(s, oaMap){
   let owner = '', raw = '', m;
   const okName = n => !AX_NOT_OWNER.test(n);
+  let am;
   if ((m = s.match(AX_OWN_RE_TAG))){ owner = raw = m[1]; s = s.replace(m[0], ' '); }
+  /* v6.3 피클 교차검증 수정: '-> @핸들' · '→ @핸들'은 @ 규칙보다 먼저 — 화살표까지 함께 뗀다 */
+  else if ((am = axArrowOwner(s, oaMap)) && am.raw.charAt(0) === '@'){ owner = am.owner; raw = am.raw; s = am.rest; }
   else if ((m = s.match(AX_OWN_RE_AT))){ owner = m[2]; raw = '@' + m[2]; s = s.replace(m[0], m[1] + ' '); }
+  /* v6.3: 줄 앞 '[팀A]' · '(w 팀B)' · 끝 '-> 팀B' / '→ 김책임' */
+  else if ((m = s.match(AX_OWN_RE_BRK))){ owner = raw = m[1]; s = s.replace(m[0], ' '); }
+  else if ((m = s.match(AX_OWN_RE_W)) && axOwnerOk(m[1], oaMap)){ owner = raw = m[1]; s = s.replace(m[0], ' '); }
+  else if ((am = axArrowOwner(s, oaMap))){ owner = am.owner; raw = am.raw; s = am.rest; }
   else if ((m = s.match(/[(（]\s*([가-힣]{2,4})\s*[)）]\s*[.,·]?\s*$/)) && okName(m[1])){ owner = raw = m[1]; s = s.replace(m[0], ' '); }
   else if (oaMap && (m = s.match(/[(（]\s*@?([A-Za-z0-9_]{2,10})\s*[)）]\s*[.,·]?\s*$/)) && oaMap[oaKey(m[1])]){ owner = raw = m[1]; s = s.replace(m[0], ' '); }
   return {owner: owner, raw: raw, rest: s};
@@ -2920,11 +3183,21 @@ function extractActions(body, base){
   const lines = String(body || '').replace(/\r/g, '').replace(/ /g, ' ').split('\n');
   const out = [], seen = new Set();
   const OA = oaMap();
-  let inSec = false, skipped = 0;
-  lines.forEach(raw => {
+  let inSec = false, skipped = 0, blanks = 0, plainRun = 0;
+  /* v6.3: 하위 항목(더 깊은 들여쓰기 또는 a. 꼴)을 거느린 숫자 번호 줄 = 상위 제목 → 섹션 안에서도 후보로 보지 않음 */
+  const indW = l => mdW((/^[ \t]*/.exec(l) || [''])[0]);
+  const isParent = lines.map((l, i) => {
+    if (!/^[ \t]*\d+(?:\.\d+)*[.)]\s+/.test(l)) return false;
+    let j = i + 1; while (j < lines.length && !lines[j].trim()) j++;
+    if (j >= lines.length || !AX_BULLET.test(lines[j].trim())) return false;
+    return indW(lines[j]) > indW(l) || /^[ \t]*[a-zA-Z][.)]\s+/.test(lines[j]);
+  });
+  lines.forEach((raw, idx) => {
     const line = raw.trim();
-    if (!line){ return; }
-    if (AX_HEAD.test(line)){ inSec = true; return; }
+    /* v6.3: 섹션은 빈 줄 2개 연속 · 새 헤딩(#)에서 끝난다 (불릿 없는 설명 줄 1개는 건너뜀) */
+    if (!line){ if (++blanks >= 2) inSec = false; return; }
+    blanks = 0;
+    if (AX_HEAD.test(line)){ inSec = true; plainRun = 0; return; }
     let item = null, mm;
     /* 불릿·번호 떼기 */
     const bm = line.match(AX_BULLET);
@@ -2934,8 +3207,16 @@ function extractActions(body, base){
     if (AX_DONE.test(core)){ skipped++; return; }
     if ((mm = core.match(AX_OPEN))) item = mm[1];
     else if ((mm = core.replace(/^\*\*/, '').match(AX_MARK))) item = mm[1];
-    else if (inSec && bm) item = core;
-    else if (inSec && !bm){ inSec = false; }
+    else if (inSec && bm && !isParent[idx]) item = core;
+    else if (!/^>/.test(line) && (AX_DIRECTIVE.test(core) || axHasOwnerMark(core, OA))) item = core;
+    if (inSec){
+      if (bm) plainRun = 0;
+      else if (item == null){
+        /* 설명 줄 2개 연속 · 굵은 소제목 줄(**결정**) · '결정 사항:' 같은 라벨 줄이면 섹션 끝 */
+        plainRun++;
+        if (plainRun >= 2 || /^\*\*[^*]+\*\*\s*[:：]?$/.test(line) || /^[^\s].{0,24}[:：]$/.test(line)) inSec = false;
+      }
+    }
     if (item == null) return;
     /* '- [ ] TODO: …' 처럼 겹친 마커 한 번 더 떼기 */
     if ((mm = item.match(AX_MARK))) item = mm[1];
@@ -3798,6 +4079,7 @@ function renderDetail(id){
     '<div class="titlebar">' +
     '<button class="back" type="button" id="d-back" aria-label="뒤로">‹</button>' +
     '<h1>회의록</h1>' +
+    '<button class="act cpact" type="button" id="d-copy" aria-haspopup="dialog" title="본문 복사 (서식 · 깔끔 텍스트 · MD 원문)">복사</button>' +
     '<button class="act" type="button" id="d-edit">수정</button>' +
     '<button class="act danger" type="button" id="d-del">삭제</button>' +
     '</div>' + DEVBAR + '</div>';
@@ -3837,6 +4119,7 @@ function renderDetail(id){
 
   $('#d-back').addEventListener('click', () => goBack('#/db'));
   $('#d-edit').addEventListener('click', () => go('#/edit/' + encodeURIComponent(m.id)));
+  $('#d-copy').addEventListener('click', () => openCopySheet(() => m.body));
   $$('[data-dtodo]', $('#view')).forEach(b => b.addEventListener('click', () => toggleTodo(b.dataset.dtodo)));
   $('#d-extract').addEventListener('click', () => openActionSheet({
     body: m.body, date: m.date || todayStr(), existing: todos,
