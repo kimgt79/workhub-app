@@ -1938,14 +1938,16 @@ function renderDashboard(){
     let mtgHTML = recent.map(m => {
       const relT = allT.filter(t => t.meeting_id === m.id);
       const nDone = relT.filter(t => t.done).length;
-      const dec = firstLine(mdStripInline(mdPlain(m.body))) || m.title;
+      const bodyLine = firstLine(mdStripInline(mdPlain(m.body)));
+      const dec = m.title || bodyLine;
+      const subDec = bodyLine && bodyLine !== m.title ? esc(bodyLine) + ' · ' : '';
       return '<button class="mtg" type="button" data-mtg="' + esc(m.id) + '">' +
         '<span class="b">' +
         '<span class="top">' + (m.tags || []).slice(0, 3).map(t => '<span class="tag">' + esc(t) + '</span>').join('') +
         (m.sample ? '<span class="tag cand">샘플</span>' : '') +
         '<span>' + fmtShort(m.date) + '</span></span>' +
         '<p>' + esc(dec) + '</p>' +
-        '<span class="sub">' + esc(m.title) + ' · 후속 할 일 ' + relT.length + ' · 완료 ' + nDone + '</span>' +
+        '<span class="sub">' + subDec + '후속 할 일 ' + relT.length + ' · 완료 ' + nDone + '</span>' +
         '</span><span class="chev">›</span></button>';
     }).join('');
     if (!recent.length) mtgHTML = '<div class="evempty">아직 회의록이 없어요 · ＋ 회의록 작성으로 시작해 보세요</div>';
